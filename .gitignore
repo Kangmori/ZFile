@@ -25,4 +25,7 @@ local.properties
 .DS_Store
 Thumbs.db
 
+# 7-Zip source tree fetched by tools/build-7zip-android.ps1
+7zip-src/
+
 # note: app/src/main/jniLibs/**/*.so IS tracked on purpose

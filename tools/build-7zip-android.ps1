@@ -27,7 +27,7 @@
   Extracted 7-Zip source root (the dir containing C\, CPP\, DOC\)
 
 .PARAMETER OutFile
-  Destination file. Default: <repo>\new\app\src\main\jniLibs\<Abi>\libp7zbin.so
+  Destination file. Default: <repo>\app\src\main\jniLibs\<Abi>\libp7zbin.so
 
 .PARAMETER ApiLevel
   Android API level used as the clang target suffix (default 24)
@@ -51,16 +51,16 @@
   pwsh -File build-7zip-android.ps1 -Abi arm64-v8a -Verify
 
 .EXAMPLE
-  pwsh -File build-7zip-android.ps1 -Abi armeabi-v7a -OutFile D:\tmp\libp7zbin-v7a.so -Verify
+  pwsh -File tools/build-7zip-android.ps1 -SrcDir D:\7zip-src -Verify
 #>
 [CmdletBinding()]
 param(
   [ValidateSet('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86')]
   [string]$Abi = 'arm64-v8a',
 
-  [string]$Ndk = 'C:\Users\Steve\AppData\Local\Android\Sdk\ndk\28.2.13676358',
+  [string]$Ndk = (Join-Path $env:ANDROID_HOME 'ndk'),
 
-  [string]$SrcDir = 'D:\AI\AAA\ZArchiver\engine\7zip-src',
+  [string]$SrcDir = (Join-Path (Split-Path $PSScriptRoot -Parent) '7zip-src'),
 
   [string]$OutFile,
 
@@ -124,11 +124,11 @@ foreach ($f in @((Join-Path $bundle 'makefile.gcc'), $arcMak, $gccMak, $lzmaMak)
 }
 
 if (-not $OutFile) {
-  $repo    = Split-Path (Split-Path $SrcDir -Parent) -Parent   # ...\ZArchiver
-  $OutFile = Join-Path $repo "new\app\src\main\jniLibs\$Abi\libp7zbin.so"
+  $repo    = Split-Path $PSScriptRoot -Parent
+  $OutFile = Join-Path $repo "app\src\main\jniLibs\$Abi\libp7zbin.so"
 }
 $outFull = [IO.Path]::GetFullPath($OutFile)
-$objDir  = Join-Path (Split-Path $SrcDir -Parent) "build\obj\$Abi"
+$objDir  = Join-Path (Split-Path $PSScriptRoot -Parent) "build\obj\$Abi"
 
 Write-Host "== 7-Zip -> Android ($Abi) ==" -ForegroundColor Cyan
 Write-Host "   source : $SrcDir"
