@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.hprof
+
+# local machine config
+local.properties
+
+# build outputs (release APKs are published as GitHub releases instead)
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+
+# OS
+.DS_Store
+Thumbs.db
+
+# note: app/src/main/jniLibs/**/*.so IS tracked on purpose

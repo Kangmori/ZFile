@@ -1,0 +1,1508 @@
+package com.zfile.app;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.text.InputType;
+import android.text.format.Formatter;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MenuItem;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.zfile.app.archive.ArchiveEngine;
+import com.zfile.app.archive.Native7z;
+import com.zfile.app.fs.Fs;
+import com.zfile.app.shell.Privilege;
+import com.zfile.app.shell.ShizukuBinderState;
+import com.zfile.app.shell.ShizukuShell;
+import com.zfile.app.shell.Shell;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+public class MainActivity extends AppCompatActivity implements FileAdapter.Listener {
+
+    private static final int REQ_SHIZUKU = 4201;
+    private static final int REQ_NOTIF = 4202;
+    private static final String ROOTS_MARKER = "/storage-root-marker";
+
+    private static final List<String> clip = new ArrayList<>();
+    private static boolean clipCut = false;
+
+    private MaterialToolbar toolbar;
+    private LinearLayout crumb;
+    private HorizontalScrollView crumbScroll;
+    private LinearLayout selectionBar;
+    private LinearLayout bottomArea;
+    private LinearLayout favRow;
+    private HorizontalScrollView favScroll;
+    private TextView status;
+    private TextView emptyView;
+    private RecyclerView list;
+    private FloatingActionButton fab;
+    private LinearProgressIndicator progress;
+
+    private FileAdapter adapter;
+    private File currentDir;
+    private boolean selecting;
+    private boolean inSearch;
+    private String searchQuery;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_main);
+
+        toolbar = findViewById(R.id.toolbar);
+        crumb = findViewById(R.id.crumb);
+        crumbScroll = findViewById(R.id.crumbScroll);
+        selectionBar = findViewById(R.id.selectionBar);
+        bottomArea = findViewById(R.id.bottomArea);
+        favRow = findViewById(R.id.favRow);
+        favScroll = findViewById(R.id.favScroll);
+        status = findViewById(R.id.status);
+        emptyView = findViewById(R.id.empty);
+        list = findViewById(R.id.list);
+        fab = findViewById(R.id.fab);
+        progress = findViewById(R.id.progress);
+
+        toolbar.inflateMenu(R.menu.main);
+        toolbar.setOnMenuItemClickListener(this::onMenu);
+        toolbar.setNavigationOnClickListener(v -> navigateUp());
+
+        adapter = new FileAdapter(this);
+        adapter.setGrid(Prefs.getBool(Prefs.KEY_GRID, false));
+        applyLayoutManager();
+        list.setAdapter(adapter);
+
+        findViewById(R.id.actCopy).setOnClickListener(v -> copySelection(false));
+        findViewById(R.id.actCut).setOnClickListener(v -> copySelection(true));
+        findViewById(R.id.actDelete).setOnClickListener(v -> {
+            List<String> p = selectedPaths();
+            if (!p.isEmpty()) {
+                confirmDelete(p);
+            }
+        });
+        findViewById(R.id.actRename).setOnClickListener(v -> {
+            List<FileItem> sel = adapter.selectedItems();
+            if (sel.size() == 1) {
+                promptRename(sel.get(0));
+            } else {
+                toast(getString(R.string.rename_single_only));
+            }
+        });
+        findViewById(R.id.actMore).setOnClickListener(v -> showSelectionMore());
+        findViewById(R.id.btnHome).setOnClickListener(v -> goHome());
+
+        fab.setOnClickListener(v -> showFabMenu());
+        // warm up the native 7-Zip backend (extract + chmod + version probe)
+        Privilege.pool().execute(Native7z::available);
+        applyInsets();
+
+        askNotificationPermission();
+        if (!App.hasAllFilesAccess(this)) {
+            promptAllFiles();
+        }
+
+        String last = Prefs.getString(Prefs.KEY_LAST_DIR, "");
+        File start = Environment.getExternalStorageDirectory();
+        if (!last.isEmpty()) {
+            File f = new File(last);
+            if (f.isDirectory()) {
+                start = f;
+            }
+        }
+        String deepLink = getIntent() == null ? null : getIntent().getStringExtra("path");
+        if (deepLink != null && !deepLink.isEmpty()) {
+            File d = new File(deepLink);
+            if (d.isDirectory()) {
+                start = d;
+            }
+        }
+        if (start != null && start.isDirectory()) {
+            load(start);
+        } else {
+            showRoots();
+        }
+    }
+
+    private void applyLayoutManager() {
+        if (adapter.isGrid()) {
+            list.setLayoutManager(new GridLayoutManager(this, 4));
+        } else {
+            list.setLayoutManager(new LinearLayoutManager(this));
+        }
+    }
+
+    private void applyInsets() {
+        final View root = findViewById(R.id.root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, 0);
+            bottomArea.setPadding(0, 0, 0, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ShizukuBinderState.invalidate();
+        Privilege.refresh((ok, detail) -> runOnUiThread(() -> {
+            if (currentDir != null) {
+                load(currentDir);
+            } else {
+                showRoots();
+            }
+        }));
+    }
+
+    // ------------------------------------------------------------- navigation
+
+    private List<FileItem> roots() {
+        List<FileItem> out = new ArrayList<>();
+        File ext = Environment.getExternalStorageDirectory();
+        if (ext != null) {
+            out.add(new FileItem(ext.getAbsolutePath(), getString(R.string.internal_storage),
+                    true, 0, ext.lastModified(), false));
+        }
+        try {
+            for (File d : getExternalFilesDirs(null)) {
+                if (d == null) {
+                    continue;
+                }
+                File p = d;
+                while (p != null && !"Android".equals(p.getName())) {
+                    p = p.getParentFile();
+                }
+                if (p != null) {
+                    p = p.getParentFile();
+                }
+                if (p != null && p.isDirectory() && !p.equals(ext)) {
+                    boolean dup = false;
+                    for (FileItem e : out) {
+                        if (e.path.equals(p.getAbsolutePath())) {
+                            dup = true;
+                        }
+                    }
+                    if (!dup) {
+                        out.add(new FileItem(p.getAbsolutePath(), p.getName(),
+                                true, 0, p.lastModified(), false));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        out.add(new FileItem("/", getString(R.string.root_dir), true, 0, 0, false));
+        if (Privilege.shell() != null) {
+            out.add(new FileItem("/data", "/data", true, 0, 0, false));
+            out.add(new FileItem("/system", "/system", true, 0, 0, false));
+        }
+        return out;
+    }
+
+    private void showRoots() {
+        currentDir = null;
+        exitSelection();
+        adapter.submit(roots());
+        buildCrumb();
+        emptyView.setText(R.string.empty_dir);
+        emptyView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
+        status.setText(getString(R.string.status_items, adapter.getItemCount(), ""));
+        toolbar.setTitle(R.string.storage_roots);
+        rebuildFavorites();
+    }
+
+    private void load(File dir) {
+        currentDir = dir;
+        Prefs.putString(Prefs.KEY_LAST_DIR, dir.getAbsolutePath());
+        addRecent(dir.getAbsolutePath());
+        exitSelection();
+        buildCrumb();
+        emptyView.setVisibility(View.GONE);
+        status.setText(R.string.loading);
+
+        final boolean showHidden = Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false);
+        final int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
+        final boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
+
+        Privilege.pool().execute(() -> {
+            List<FileItem> items = Fs.list(dir, showHidden);
+            Collections.sort(items, (a, b) -> {
+                if (a.dir != b.dir) {
+                    return a.dir ? -1 : 1;
+                }
+                int c;
+                switch (sort) {
+                    case 1:
+                        c = Long.compare(a.size, b.size);
+                        break;
+                    case 2:
+                        c = Long.compare(a.modified, b.modified);
+                        break;
+                    default:
+                        c = a.name.compareToIgnoreCase(b.name);
+                        break;
+                }
+                return desc ? -c : c;
+            });
+            long total = 0;
+            for (FileItem i : items) {
+                if (!i.dir) {
+                    total += i.size;
+                }
+            }
+            final List<FileItem> out = items;
+            final long ftotal = total;
+            runOnUiThread(() -> {
+                adapter.submit(out);
+                Shell sh = Privilege.shell();
+                boolean needPriv = out.isEmpty() && Fs.restricted(dir.getAbsolutePath())
+                        && sh == null;
+                emptyView.setText(needPriv ? R.string.need_privilege : R.string.empty_dir);
+                emptyView.setVisibility(out.isEmpty() ? View.VISIBLE : View.GONE);
+                status.setText(getString(R.string.status_items, out.size(),
+                        Formatter.formatShortFileSize(this, ftotal))
+                        + (sh == null ? "" : "  ·  " + sh.id()));
+                updateTitle();
+                rebuildFavorites();
+            });
+        });
+    }
+
+    private void navigateTo(String path) {
+        File f = new File(path);
+        if (Fs.exists(f)) {
+            load(f);
+        } else {
+            toast(getString(R.string.toast_failed, path));
+        }
+    }
+
+    private void navigateUp() {
+        if (selecting) {
+            exitSelection();
+            return;
+        }
+        if (inSearch) {
+            exitSearch();
+            return;
+        }
+        if (currentDir == null) {
+            return;
+        }
+        String p = currentDir.getAbsolutePath();
+        File ext = Environment.getExternalStorageDirectory();
+        if ("/".equals(p) || (ext != null && p.equals(ext.getAbsolutePath()))) {
+            showRoots();
+            return;
+        }
+        File parent = currentDir.getParentFile();
+        if (parent == null) {
+            showRoots();
+        } else {
+            load(parent);
+        }
+    }
+
+    private void goHome() {
+        File ext = Environment.getExternalStorageDirectory();
+        if (ext != null && ext.isDirectory()) {
+            load(ext);
+        } else {
+            showRoots();
+        }
+    }
+
+    // -------------------------------------------------------------- crumb/ui
+
+    private void buildCrumb() {
+        crumb.removeAllViews();
+        addCrumb(getString(R.string.storage_roots), ROOTS_MARKER, currentDir == null);
+        if (currentDir != null) {
+            String path = currentDir.getAbsolutePath();
+            if ("/".equals(path)) {
+                addCrumbSeparator();
+                addCrumb("/", "/", true);
+            } else {
+                String[] parts = path.split("/");
+                StringBuilder acc = new StringBuilder();
+                int added = 0;
+                if (path.startsWith("/storage/emulated/")) {
+                    int idx = path.indexOf("/", "/storage/emulated/".length());
+                    String mid = idx < 0 ? path : path.substring(0, idx);
+                    addCrumbSeparator();
+                    added++;
+                    addCrumb(getString(R.string.internal_storage), mid, idx < 0);
+                    if (idx < 0) {
+                        crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
+                        return;
+                    }
+                    String rest = path.substring(idx);
+                    String[] restParts = rest.split("/");
+                    StringBuilder racc = new StringBuilder(mid);
+                    for (int i = 1; i < restParts.length; i++) {
+                        if (restParts[i].isEmpty()) {
+                            continue;
+                        }
+                        racc.append('/').append(restParts[i]);
+                        addCrumbSeparator();
+                        added++;
+                        addCrumb(restParts[i], racc.toString(), false);
+                    }
+                    View last = crumb.getChildAt(crumb.getChildCount() - 1);
+                    if (last instanceof TextView) {
+                        ((TextView) last).setTypeface(Typeface.DEFAULT_BOLD);
+                    }
+                    crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
+                    return;
+                }
+                for (int i = 1; i < parts.length; i++) {
+                    if (parts[i].isEmpty()) {
+                        continue;
+                    }
+                    acc.append('/').append(parts[i]);
+                    addCrumbSeparator();
+                    added++;
+                    addCrumb(parts[i], acc.toString(), false);
+                }
+                if (added > 0) {
+                    View last = crumb.getChildAt(crumb.getChildCount() - 1);
+                    if (last instanceof TextView) {
+                        ((TextView) last).setTypeface(Typeface.DEFAULT_BOLD);
+                    }
+                }
+            }
+        }
+        crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
+    }
+
+    private void addCrumb(String label, String path, boolean current) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setPadding(dp(6), dp(4), dp(6), dp(4));
+        tv.setTextColor(current ? 0xFF9E9E9E : 0xFF64B5F6);
+        if (path != null) {
+            tv.setOnClickListener(v -> {
+                if (ROOTS_MARKER.equals(path)) {
+                    showRoots();
+                } else {
+                    navigateTo(path);
+                }
+            });
+        }
+        crumb.addView(tv);
+    }
+
+    private void addCrumbSeparator() {
+        TextView tv = new TextView(this);
+        tv.setText("›");
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setPadding(dp(2), 0, dp(2), 0);
+        tv.setTextColor(0xFF9E9E9E);
+        crumb.addView(tv);
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    // ---------------------------------------------------------- favorites
+
+    private void rebuildFavorites() {
+        favRow.removeAllViews();
+        final List<String> favs = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
+
+        TextView add = makeChip("★ " + getString(R.string.fav_add), 0xFF37474F);
+        add.setOnClickListener(v -> addBookmark());
+        favRow.addView(add);
+
+        for (final String path : favs) {
+            String raw = new File(path).getName();
+            final String label = raw.isEmpty() ? path : raw;
+            TextView chip = makeChip(label, 0xFF1565C0);
+            chip.setOnClickListener(v -> navigateTo(path));
+            chip.setOnLongClickListener(v -> {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(label)
+                        .setItems(new String[]{getString(R.string.fav_remove)}, (d, w) -> {
+                            favs.remove(path);
+                            Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(favs));
+                            rebuildFavorites();
+                        })
+                        .show();
+                return true;
+            });
+            favRow.addView(chip);
+        }
+        favScroll.setVisibility(favRow.getChildCount() > 1 ? View.VISIBLE : View.VISIBLE);
+    }
+
+    private TextView makeChip(String text, int color) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setPadding(dp(10), dp(5), dp(10), dp(5));
+        tv.setMaxLines(1);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(color);
+        tv.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(6);
+        lp.bottomMargin = dp(2);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void addBookmark() {
+        if (currentDir == null) {
+            return;
+        }
+        List<String> items = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
+        String p = currentDir.getAbsolutePath();
+        if (!items.contains(p)) {
+            items.add(p);
+            Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(items));
+        }
+        toast(getString(R.string.bookmark_added));
+        rebuildFavorites();
+    }
+
+    private void addRecent(String path) {
+        List<String> items = splitList(Prefs.getString(Prefs.KEY_RECENT, ""));
+        items.remove(path);
+        items.add(0, path);
+        while (items.size() > 12) {
+            items.remove(items.size() - 1);
+        }
+        Prefs.putString(Prefs.KEY_RECENT, joinList(items));
+    }
+
+    private void showRecent() {
+        final List<String> items = splitList(Prefs.getString(Prefs.KEY_RECENT, ""));
+        if (items.isEmpty()) {
+            toast(getString(R.string.recent_empty));
+            return;
+        }
+        String[] labels = new String[items.size() + 1];
+        for (int i = 0; i < items.size(); i++) {
+            labels[i] = items.get(i);
+        }
+        labels[items.size()] = "✕ " + getString(R.string.clear);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_recent)
+                .setItems(labels, (d, w) -> {
+                    if (w == items.size()) {
+                        Prefs.putString(Prefs.KEY_RECENT, "");
+                    } else {
+                        navigateTo(items.get(w));
+                    }
+                })
+                .show();
+    }
+
+    private void showBookmarks() {
+        final List<String> items = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
+        if (items.isEmpty()) {
+            toast(getString(R.string.bookmark_empty));
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_bookmarks)
+                .setItems(items.toArray(new String[0]), (d, w) -> navigateTo(items.get(w)))
+                .setNeutralButton(R.string.fav_remove, (d, w) -> {
+                    Prefs.putString(Prefs.KEY_BOOKMARKS, "");
+                    rebuildFavorites();
+                })
+                .show();
+    }
+
+    private static List<String> splitList(String s) {
+        List<String> out = new ArrayList<>();
+        if (s == null || s.isEmpty()) {
+            return out;
+        }
+        for (String p : s.split("\n")) {
+            if (!p.isEmpty()) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static String joinList(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : items) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(s);
+        }
+        return sb.toString();
+    }
+
+    // ---------------------------------------------------------- selection
+
+    private void enterSelection(FileItem first) {
+        selecting = true;
+        adapter.toggle(first.path);
+        updateSelectionUi();
+    }
+
+    private void exitSelection() {
+        selecting = false;
+        adapter.clearSelection();
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        boolean on = selecting && adapter.hasSelection();
+        selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        favScroll.setVisibility(on ? View.GONE : View.VISIBLE);
+        fab.setVisibility(on ? View.GONE : View.VISIBLE);
+        toolbar.setNavigationIcon(on ? R.drawable.ic_close : R.drawable.ic_up);
+        updateTitle();
+    }
+
+    private void updateTitle() {
+        if (selecting && adapter.hasSelection()) {
+            toolbar.setTitle(getString(R.string.selected_count, adapter.selection().size()));
+            status.setText(getString(R.string.status_selected, adapter.selection().size()));
+        } else if (inSearch) {
+            toolbar.setTitle("🔍 " + searchQuery);
+        } else if (currentDir != null) {
+            String n = displayName(currentDir);
+            toolbar.setTitle(n);
+        } else {
+            toolbar.setTitle(R.string.storage_roots);
+        }
+    }
+
+    private List<String> selectedPaths() {
+        List<String> paths = new ArrayList<>();
+        for (FileItem i : adapter.selectedItems()) {
+            paths.add(i.path);
+        }
+        return paths;
+    }
+
+    private void copySelection(boolean cut) {
+        List<String> paths = selectedPaths();
+        if (paths.isEmpty()) {
+            return;
+        }
+        clip.clear();
+        clip.addAll(paths);
+        clipCut = cut;
+        toast(getString(cut ? R.string.menu_cut : R.string.menu_copy) + " " + paths.size());
+        exitSelection();
+    }
+
+    private void showSelectionMore() {
+        final List<FileItem> sel = adapter.selectedItems();
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+
+        if (sel.size() == 1) {
+            final FileItem one = sel.get(0);
+            if (!one.dir) {
+                labels.add(getString(R.string.menu_open_with));
+                actions.add(() -> openWith(one));
+            }
+            if (ArchiveEngine.isArchive(one.name)) {
+                labels.add(getString(R.string.menu_extract));
+                actions.add(() -> confirmExtract(one));
+            }
+            labels.add(getString(R.string.menu_info));
+            actions.add(() -> showInfo(one));
+        }
+        labels.add(getString(R.string.menu_compress));
+        actions.add(() -> askCompress(selectedPaths()));
+        labels.add(getString(R.string.select_all));
+        actions.add(() -> {
+            adapter.selectAll();
+            updateSelectionUi();
+        });
+        labels.add(getString(R.string.menu_invert));
+        actions.add(() -> {
+            adapter.invertSelection();
+            if (!adapter.hasSelection()) {
+                exitSelection();
+            } else {
+                updateSelectionUi();
+            }
+        });
+
+        new MaterialAlertDialogBuilder(this)
+                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
+                .show();
+    }
+
+    // -------------------------------------------------------------- adapter
+
+    @Override
+    public void onClick(FileItem item) {
+        if (selecting) {
+            adapter.toggle(item.path);
+            if (!adapter.hasSelection()) {
+                exitSelection();
+            } else {
+                updateSelectionUi();
+            }
+            return;
+        }
+        if (item.dir) {
+            load(new File(item.path));
+        } else if (ArchiveEngine.isArchive(item.name)) {
+            Intent i = new Intent(this, ArchiveActivity.class);
+            i.putExtra(ArchiveActivity.EXTRA_PATH, item.path);
+            startActivity(i);
+        } else {
+            openWith(item);
+        }
+    }
+
+    @Override
+    public void onLongClick(FileItem item) {
+        if (selecting) {
+            toggleSelection(item);
+            return;
+        }
+        showItemSheet(item);
+    }
+
+    /** Tap on the leading icon: same as long press — enter / toggle multi-select. */
+    @Override
+    public void onIconClick(FileItem item) {
+        toggleSelection(item);
+    }
+
+    private void toggleSelection(FileItem item) {
+        if (!selecting) {
+            selecting = true;
+        }
+        adapter.toggle(item.path);
+        if (!adapter.hasSelection()) {
+            exitSelection();
+        } else {
+            updateSelectionUi();
+        }
+    }
+
+    /** ZArchiver style: long press opens the operations for that item. */
+    private void showItemSheet(final FileItem item) {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+
+        if (!item.dir) {
+            labels.add(getString(R.string.menu_open_with));
+            actions.add(() -> openWith(item));
+        }
+        if (ArchiveEngine.isArchive(item.name)) {
+            labels.add(getString(R.string.menu_extract));
+            actions.add(() -> confirmExtract(item));
+        }
+        labels.add(getString(R.string.menu_rename));
+        actions.add(() -> promptRename(item));
+        labels.add(getString(R.string.menu_copy));
+        actions.add(() -> {
+            clip.clear();
+            clip.add(item.path);
+            clipCut = false;
+            toast(getString(R.string.menu_copy) + " " + item.name);
+        });
+        labels.add(getString(R.string.menu_cut));
+        actions.add(() -> {
+            clip.clear();
+            clip.add(item.path);
+            clipCut = true;
+            toast(getString(R.string.menu_cut) + " " + item.name);
+        });
+        if (!item.dir) {
+            labels.add(getString(R.string.menu_compress));
+            actions.add(() -> askCompress(Collections.singletonList(item.path)));
+        }
+        labels.add(getString(R.string.menu_delete));
+        actions.add(() -> confirmDelete(Collections.singletonList(item.path)));
+        labels.add(getString(R.string.menu_info));
+        actions.add(() -> showInfo(item));
+        labels.add(getString(R.string.multi_select));
+        actions.add(() -> enterSelection(item));
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(item.name)
+                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
+                .show();
+    }
+
+    private void openWith(FileItem item) {
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider",
+                    new File(item.path));
+            Intent i = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, getString(R.string.menu_open_with)));
+        } catch (Throwable t) {
+            toast(getString(R.string.toast_failed, String.valueOf(t)));
+        }
+    }
+
+    // ---------------------------------------------------------------- menu
+
+    private boolean onMenu(MenuItem mi) {
+        int id = mi.getItemId();
+        if (id == R.id.action_refresh) {
+            if (currentDir != null) {
+                load(currentDir);
+            } else {
+                showRoots();
+            }
+        } else if (id == R.id.action_sort) {
+            showSort();
+        } else if (id == R.id.action_hidden) {
+            Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+            if (currentDir != null) {
+                load(currentDir);
+            }
+        } else if (id == R.id.action_grid) {
+            boolean grid = !adapter.isGrid();
+            Prefs.putBool(Prefs.KEY_GRID, grid);
+            adapter.setGrid(grid);
+            applyLayoutManager();
+        } else if (id == R.id.action_search) {
+            promptSearch();
+        } else if (id == R.id.action_jump) {
+            promptJump();
+        } else if (id == R.id.action_bookmark) {
+            addBookmark();
+        } else if (id == R.id.action_recent) {
+            showRecent();
+        } else if (id == R.id.action_bookmarks) {
+            showBookmarks();
+        } else if (id == R.id.action_privilege) {
+            showPrivilege();
+        } else if (id == R.id.action_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+        } else if (id == R.id.action_about) {
+            startActivity(new Intent(this, AboutActivity.class));
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private void showFabMenu() {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        labels.add(getString(R.string.menu_new_folder));
+        actions.add(this::promptNewFolder);
+        labels.add(getString(R.string.new_file));
+        actions.add(this::promptNewFile);
+        if (!clip.isEmpty()) {
+            labels.add(getString(R.string.menu_paste) + " (" + clip.size() + ")");
+            actions.add(this::doPaste);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
+                .show();
+    }
+
+    private void promptJump() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint(R.string.path_hint);
+        if (currentDir != null) {
+            et.setText(currentDir.getAbsolutePath());
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_jump)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (d, w) ->
+                        navigateTo(et.getText().toString().trim()))
+                .show();
+    }
+
+    private void showSort() {
+        String[] opts = {
+                getString(R.string.menu_sort_name),
+                getString(R.string.menu_sort_size),
+                getString(R.string.menu_sort_date),
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_sort)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_SORT, 0), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_SORT, w);
+                    d.dismiss();
+                    if (currentDir != null) {
+                        load(currentDir);
+                    }
+                })
+                .setNeutralButton(Prefs.getBool(Prefs.KEY_SORT_DESC, false)
+                        ? R.string.menu_sort_asc : R.string.menu_sort_desc, (d, w) -> {
+                    Prefs.putBool(Prefs.KEY_SORT_DESC, !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
+                    if (currentDir != null) {
+                        load(currentDir);
+                    }
+                })
+                .show();
+    }
+
+    // ----------------------------------------------------------- file ops
+
+    private void promptNewFolder() {
+        if (currentDir == null) {
+            return;
+        }
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint(R.string.folder_name);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_new_folder)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.create, (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        return;
+                    }
+                    File target = new File(currentDir, name);
+                    Privilege.pool().execute(() -> {
+                        boolean ok = Fs.mkdir(target);
+                        runOnUiThread(() -> {
+                            if (!ok) {
+                                toast(getString(R.string.toast_failed, "mkdir " + name));
+                            }
+                            load(currentDir);
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void promptNewFile() {
+        if (currentDir == null) {
+            return;
+        }
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint(R.string.new_file);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.new_file)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.create, (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        return;
+                    }
+                    File target = new File(currentDir, name);
+                    Privilege.pool().execute(() -> {
+                        boolean ok = Fs.createFile(target);
+                        runOnUiThread(() -> {
+                            if (!ok) {
+                                toast(getString(R.string.toast_failed, "touch " + name));
+                            }
+                            load(currentDir);
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void promptRename(FileItem item) {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setText(item.name);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_rename)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    if (name.isEmpty() || name.equals(item.name)) {
+                        return;
+                    }
+                    File src = new File(item.path);
+                    File dst = new File(src.getParentFile(), name);
+                    Privilege.pool().execute(() -> {
+                        boolean ok = Fs.rename(src, dst);
+                        runOnUiThread(() -> {
+                            if (!ok) {
+                                toast(getString(R.string.toast_failed, "rename"));
+                            }
+                            if (currentDir != null) {
+                                load(currentDir);
+                            }
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void confirmDelete(List<String> paths) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_delete)
+                .setMessage(getString(R.string.delete_confirm, paths.size()))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete, (d, w) -> doDelete(paths))
+                .show();
+    }
+
+    private void doDelete(List<String> paths) {
+        startBusy();
+        exitSelection();
+        Privilege.pool().execute(() -> {
+            int done = 0;
+            for (String p : paths) {
+                if (Fs.delete(new File(p))) {
+                    done++;
+                }
+            }
+            final int fdone = done;
+            runOnUiThread(() -> {
+                stopBusy();
+                toast(getString(R.string.toast_deleted, fdone));
+                if (currentDir != null) {
+                    load(currentDir);
+                }
+            });
+        });
+    }
+
+    private void startBusy() {
+        progress.setVisibility(View.VISIBLE);
+        progress.setIndeterminate(true);
+    }
+
+    private void stopBusy() {
+        progress.setVisibility(View.GONE);
+        progress.setIndeterminate(false);
+    }
+
+    private void doPaste() {
+        if (clip.isEmpty() || currentDir == null) {
+            return;
+        }
+        startBusy();
+        final List<String> srcs = new ArrayList<>(clip);
+        final boolean cut = clipCut;
+        final File dest = currentDir;
+        Privilege.pool().execute(() -> {
+            int done = 0;
+            for (String p : srcs) {
+                File src = new File(p);
+                File dst = new File(dest, src.getName());
+                if (src.getAbsolutePath().equals(dst.getAbsolutePath())) {
+                    continue;
+                }
+                boolean ok = cut ? Fs.rename(src, dst) : Fs.copy(src, dst);
+                if (ok) {
+                    done++;
+                }
+            }
+            final int fdone = done;
+            runOnUiThread(() -> {
+                stopBusy();
+                toast(getString(cut ? R.string.toast_moved : R.string.toast_copied, fdone));
+                if (cut) {
+                    clip.clear();
+                }
+                load(dest);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------- archive
+
+    private void confirmExtract(FileItem item) {
+        String base = ArchiveEngine.baseName(item.name);
+        String[] opts = {
+                getString(R.string.extract_here),
+                getString(R.string.extract_to_sub, base),
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_extract)
+                .setItems(opts, (d, w) -> {
+                    File dest = (w == 1) ? new File(item.parent(), base)
+                            : new File(item.parent());
+                    askOverwrite(item, dest);
+                })
+                .show();
+    }
+
+    private void askOverwrite(FileItem item, File dest) {
+        String[] opts = {getString(R.string.overwrite_skip), getString(R.string.overwrite_yes)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.overwrite_title)
+                .setItems(opts, (d, w) -> doExtract(item, dest,
+                        (w == 1) ? ArchiveEngine.Overwrite.OVERWRITE : ArchiveEngine.Overwrite.SKIP))
+                .show();
+    }
+
+    private void doExtract(FileItem item, File dest, ArchiveEngine.Overwrite ow) {
+        startBusy();
+        progress.setIndeterminate(false);
+        final File archive = new File(item.path);
+        Privilege.pool().execute(() -> {
+            try {
+                int n = ArchiveEngine.extract(archive, dest, ow, null, null, (pct, name) ->
+                        runOnUiThread(() -> progress.setProgressCompat(pct, true)));
+                runOnUiThread(() -> {
+                    stopBusy();
+                    toast(getString(R.string.extracted, n, dest.getAbsolutePath()));
+                    if (currentDir != null) {
+                        load(currentDir);
+                    }
+                });
+            } catch (Throwable t) {
+                App.diag("extract failed: " + t);
+                runOnUiThread(() -> {
+                    stopBusy();
+                    promptPassword(archive, dest, ow, t);
+                });
+            }
+        });
+    }
+
+    private void promptPassword(File archive, File dest, ArchiveEngine.Overwrite ow, Throwable cause) {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        et.setHint(R.string.password_hint);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.password_title)
+                .setMessage(String.valueOf(cause.getMessage()))
+                .setView(et)
+                .setNegativeButton(R.string.cancel, (d, w) ->
+                        toast(getString(R.string.toast_failed, String.valueOf(cause.getMessage()))))
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    String pw = et.getText().toString();
+                    startBusy();
+                    progress.setIndeterminate(false);
+                    Privilege.pool().execute(() -> {
+                        try {
+                            int n = ArchiveEngine.extract(archive, dest, ow, pw, null, (pct, nm) ->
+                                    runOnUiThread(() -> progress.setProgressCompat(pct, true)));
+                            runOnUiThread(() -> {
+                                stopBusy();
+                                toast(getString(R.string.extracted, n, dest.getAbsolutePath()));
+                                if (currentDir != null) {
+                                    load(currentDir);
+                                }
+                            });
+                        } catch (Throwable t2) {
+                            runOnUiThread(() -> {
+                                stopBusy();
+                                toast(getString(R.string.toast_failed,
+                                        String.valueOf(t2.getMessage())));
+                            });
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void askCompress(final List<String> paths) {
+        if (paths.isEmpty()) {
+            return;
+        }
+        boolean hasDir = false;
+        for (String p : paths) {
+            if (new File(p).isDirectory()) {
+                hasDir = true;
+                break;
+            }
+        }
+        String first = new File(paths.get(0)).getName();
+        String suggested = paths.size() == 1
+                ? ArchiveEngine.baseName(first)
+                : getString(R.string.compressed_name);
+
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = dp(20);
+        box.setPadding(pad, dp(8), pad, 0);
+
+        final EditText name = new EditText(this);
+        name.setInputType(InputType.TYPE_CLASS_TEXT);
+        name.setHint(R.string.archive_name);
+        name.setText(suggested);
+        name.setSelectAllOnFocus(true);
+        box.addView(name);
+
+        final String[] formats = hasDir
+                ? new String[]{"7z", "zip", "tar"}
+                : new String[]{"7z", "zip", "tar", "gz", "xz", "bz2"};
+        final android.widget.Spinner fmt = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> fa = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, formats);
+        fmt.setAdapter(fa);
+        box.addView(labelled(getString(R.string.compress_format), fmt));
+
+        final String[] levelNames = {getString(R.string.level_store),
+                getString(R.string.level_fast), getString(R.string.level_normal),
+                getString(R.string.level_max)};
+        final int[] levelValues = {0, 1, 5, 9};
+        final android.widget.Spinner lvl = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> la = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, levelNames);
+        lvl.setAdapter(la);
+        lvl.setSelection(2);
+        box.addView(labelled(getString(R.string.compress_level), lvl));
+
+        final EditText pw = new EditText(this);
+        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.setHint(R.string.password_optional);
+        box.addView(pw);
+
+        final android.widget.CheckBox mhe = new android.widget.CheckBox(this);
+        mhe.setText(R.string.encrypt_names);
+        box.addView(mhe);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_compress)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.create, (d, w) -> {
+                    String nm = name.getText().toString().trim();
+                    if (nm.isEmpty()) {
+                        nm = suggested;
+                    }
+                    String format = formats[fmt.getSelectedItemPosition()];
+                    int level = levelValues[lvl.getSelectedItemPosition()];
+                    if (format.equals("gz") || format.equals("xz") || format.equals("bz2")) {
+                        level = -1;
+                    }
+                    runCompress(paths, format, level, pw.getText().toString(),
+                            mhe.isChecked(), nm);
+                })
+                .show();
+    }
+
+    private android.view.View labelled(String label, android.view.View child) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+        row.setPadding(0, dp(10), 0, 0);
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(12);
+        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        row.addView(tv);
+        row.addView(child);
+        return row;
+    }
+
+    private void runCompress(List<String> paths, String format, int level, String password,
+                             boolean encryptNames, String baseName) {
+        if (paths.isEmpty() || currentDir == null) {
+            return;
+        }
+        String name = baseName;
+        if (name.isEmpty()) {
+            name = getString(R.string.compressed_name);
+        }
+        for (String ext : new String[]{".7z", ".zip", ".tar", ".gz", ".xz", ".bz2"}) {
+            if (name.toLowerCase(java.util.Locale.ROOT).endsWith(ext)) {
+                name = name.substring(0, name.length() - ext.length());
+            }
+        }
+        final File out = new File(currentDir, name + "." + format);
+        if (out.exists()) {
+            toast(getString(R.string.toast_failed, getString(R.string.file_exists)));
+            return;
+        }
+        startBusy();
+        exitSelection();
+        progress.setIndeterminate(false);
+        final File dir = currentDir;
+        final List<File> files = new ArrayList<>();
+        for (String p : paths) {
+            files.add(new File(p));
+        }
+        final String fmt = format;
+        final int lv = level;
+        final String pwd = password;
+        final boolean mhe = encryptNames;
+        Privilege.pool().execute(() -> {
+            try {
+                ArchiveEngine.Progress cb = (pct, nm) ->
+                        runOnUiThread(() -> progress.setProgressCompat(pct, true));
+                ArchiveEngine.createArchive(files, out, fmt, lv, pwd, mhe, cb);
+                runOnUiThread(() -> {
+                    stopBusy();
+                    toast(getString(R.string.compressed, out.getName()));
+                    load(dir);
+                });
+            } catch (Throwable t) {
+                App.diag("compress failed: " + t);
+                runOnUiThread(() -> {
+                    stopBusy();
+                    toast(getString(R.string.toast_failed, String.valueOf(t.getMessage())));
+                    if (out.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        out.delete();
+                    }
+                });
+            }
+        });
+    }
+
+    // -------------------------------------------------------------- search
+
+    private void promptSearch() {
+        if (currentDir == null) {
+            toast(getString(R.string.toast_failed, "no folder"));
+            return;
+        }
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint(R.string.search_hint);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.menu_search)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    String q = et.getText().toString().trim();
+                    if (!q.isEmpty()) {
+                        runSearch(q);
+                    }
+                })
+                .show();
+    }
+
+    private void runSearch(final String query) {
+        final File root = currentDir;
+        inSearch = true;
+        searchQuery = query;
+        exitSelection();
+        toolbar.setTitle("🔍 " + query);
+        status.setText(R.string.loading);
+        Privilege.pool().execute(() -> {
+            List<FileItem> hits = new ArrayList<>();
+            searchRecursive(root, query.toLowerCase(java.util.Locale.ROOT), hits, 0, 600);
+            final List<FileItem> out = hits;
+            runOnUiThread(() -> {
+                adapter.submit(out);
+                emptyView.setText(R.string.search_empty);
+                emptyView.setVisibility(out.isEmpty() ? View.VISIBLE : View.GONE);
+                status.setText(getString(R.string.status_items, out.size(), ""));
+                toolbar.setTitle("🔍 " + query);
+            });
+        });
+    }
+
+    private void searchRecursive(File dir, String q, List<FileItem> out, int depth, int limit) {
+        if (depth > 12 || out.size() >= limit) {
+            return;
+        }
+        List<FileItem> items = Fs.list(dir, false);
+        for (FileItem it : items) {
+            if (out.size() >= limit) {
+                return;
+            }
+            if (it.name.toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                out.add(it);
+            }
+        }
+        for (FileItem it : items) {
+            if (it.dir) {
+                searchRecursive(new File(it.path), q, out, depth + 1, limit);
+            }
+        }
+    }
+
+    private void exitSearch() {
+        inSearch = false;
+        searchQuery = null;
+        if (currentDir != null) {
+            load(currentDir);
+        } else {
+            showRoots();
+        }
+    }
+
+    private String displayName(File dir) {
+        String p = dir.getAbsolutePath();
+        if (p.startsWith("/storage/emulated/") && p.indexOf('/', "/storage/emulated/".length()) < 0) {
+            return getString(R.string.internal_storage);
+        }
+        String n = dir.getName();
+        return n.isEmpty() ? "/" : n;
+    }
+
+    private void showInfo(FileItem item) {
+        File f = new File(item.path);
+        String base = f.getAbsolutePath()
+                + "\n\n" + (item.dir ? "-" : Formatter.formatFileSize(this, item.size))
+                + "\n" + android.text.format.DateFormat.format("yyyy-MM-dd HH:mm:ss", item.modified)
+                + "\nread=" + f.canRead() + " write=" + f.canWrite() + " exec=" + f.canExecute();
+        androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(this)
+                .setTitle(item.name)
+                .setMessage(base + (item.dir ? "\n\n" + getString(R.string.calc_size) : ""))
+                .setPositiveButton(R.string.ok, null)
+                .show();
+        if (item.dir) {
+            Privilege.pool().execute(() -> {
+                long size = dirSize(f, 0);
+                runOnUiThread(() -> {
+                    if (dlg.isShowing()) {
+                        dlg.setMessage(base + "\n\n" + getString(R.string.dir_size,
+                                Formatter.formatShortFileSize(this, size)));
+                    }
+                });
+            });
+        }
+    }
+
+    private long dirSize(File f, int depth) {
+        if (depth > 12 || f == null) {
+            return 0;
+        }
+        if (f.isFile()) {
+            return f.length();
+        }
+        long total = 0;
+        for (FileItem i : Fs.list(f, true)) {
+            if (i.dir) {
+                total += dirSize(new File(i.path), depth + 1);
+            } else {
+                total += i.size;
+            }
+        }
+        return total;
+    }
+
+    // ---------------------------------------------------------- privilege
+
+    private void showPrivilege() {
+        String[] opts = {
+                getString(R.string.privilege_none),
+                getString(R.string.privilege_root),
+                getString(R.string.privilege_shizuku),
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_privilege)
+                .setSingleChoiceItems(opts, Privilege.mode(), (d, w) -> {
+                    d.dismiss();
+                    Privilege.setMode(w);
+                    if (w == Privilege.MODE_SHIZUKU) {
+                        ShizukuBinderState.invalidate();
+                        requestShizuku();
+                    }
+                    Privilege.refresh((ok, detail) -> runOnUiThread(() -> {
+                        if (currentDir != null) {
+                            load(currentDir);
+                        } else {
+                            showRoots();
+                        }
+                    }));
+                })
+                .setPositiveButton(R.string.privilege_grant, (d, w) -> requestShizuku())
+                .show();
+    }
+
+    private void requestShizuku() {
+        if (ShizukuShell.state() == ShizukuShell.STATE_MISSING) {
+            toast(getString(R.string.privilege_state_shizuku_missing));
+            return;
+        }
+        if (!ShizukuShell.ping()) {
+            toast(getString(R.string.privilege_state_shizuku_no_binder));
+            return;
+        }
+        boolean sent = ShizukuShell.request(REQ_SHIZUKU);
+        App.diag("shizuku request sent=" + sent);
+        toast(sent ? getString(R.string.privilege_grant)
+                : getString(R.string.toast_failed, "request"));
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private void promptAllFiles() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.all_files_title)
+                .setMessage(R.string.all_files_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.all_files_grant, (d, w) -> {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Throwable t) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
+                })
+                .show();
+    }
+
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) {
+            exitSelection();
+            return;
+        }
+        if (inSearch) {
+            exitSearch();
+            return;
+        }
+        if (currentDir != null) {
+            navigateUp();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+}

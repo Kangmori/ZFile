@@ -1,0 +1,292 @@
+package com.zfile.app;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.zfile.app.shell.Privilege;
+import com.zfile.app.shell.ShizukuBinderState;
+import com.zfile.app.shell.ShizukuShell;
+
+public class SettingsActivity extends AppCompatActivity {
+
+    private static final int REQ_SHIZUKU = 4301;
+
+    private LinearLayout container;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_settings);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+        container = findViewById(R.id.container);
+
+        View root = findViewById(R.id.root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            androidx.core.graphics.Insets b = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+
+        build();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ShizukuBinderState.invalidate();
+        build();
+    }
+
+    private void build() {
+        container.removeAllViews();
+
+        addSection(R.string.setting_theme);
+        addRow(getString(R.string.setting_theme), themeLabel(), v -> pickTheme());
+
+        addSection(R.string.setting_language);
+        addRow(getString(R.string.setting_language), langLabel(), v -> pickLanguage());
+
+        addSection(R.string.setting_privilege);
+        addRow(getString(R.string.setting_privilege), privilegeLabel(), v -> pickPrivilege());
+        addRow(getString(R.string.menu_privilege), privilegeState(), v -> refreshPrivilege());
+        if (Privilege.mode() == Privilege.MODE_SHIZUKU) {
+            addRow(getString(R.string.privilege_grant), "", v -> {
+                if (!ShizukuShell.ping()) {
+                    toast(getString(R.string.privilege_state_shizuku_no_binder));
+                    return;
+                }
+                ShizukuShell.request(REQ_SHIZUKU);
+                toast(getString(R.string.privilege_grant));
+            });
+        }
+
+        addSection(getString(R.string.all_files_title));
+        addRow(getString(R.string.all_files_title),
+                App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
+
+        addSection(getString(R.string.setting_show_hidden));
+        addRow(getString(R.string.setting_show_hidden),
+                Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false) ? "ON" : "OFF",
+                v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_HIDDEN,
+                            !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+                    build();
+                });
+
+        addSection((String) null);
+        addRow(getString(R.string.about), "", v ->
+                startActivity(new Intent(this, AboutActivity.class)));
+    }
+
+    private void addSection(Integer titleRes) {
+        if (titleRes == null) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(12)));
+            container.addView(spacer);
+            return;
+        }
+        addSection(getString(titleRes));
+    }
+
+    private void addSection(String title) {
+        if (title == null) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(12)));
+            container.addView(spacer);
+            return;
+        }
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(12);
+        tv.setPadding(dp(20), dp(18), dp(20), dp(6));
+        tv.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        container.addView(tv);
+    }
+
+    private void addRow(String title, String value, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.setBackgroundResource(android.R.drawable.list_selector_background);
+
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        t.setLayoutParams(lp);
+        row.addView(t);
+
+        if (!value.isEmpty()) {
+            TextView v = new TextView(this);
+            v.setText(value);
+            v.setTextSize(13);
+            v.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+            row.addView(v);
+        }
+        row.setOnClickListener(click);
+        container.addView(row);
+    }
+
+    private String themeLabel() {
+        switch (Prefs.getInt(Prefs.KEY_THEME, 0)) {
+            case 1:
+                return getString(R.string.theme_light);
+            case 2:
+                return getString(R.string.theme_dark);
+            default:
+                return getString(R.string.theme_system);
+        }
+    }
+
+    private String langLabel() {
+        String tag = Prefs.getString(Prefs.KEY_LANG, "");
+        if (tag.isEmpty()) {
+            return getString(R.string.theme_system);
+        }
+        return tag.equals("zh") ? "中文" : "English";
+    }
+
+    private String privilegeLabel() {
+        switch (Privilege.mode()) {
+            case Privilege.MODE_ROOT:
+                return getString(R.string.privilege_root);
+            case Privilege.MODE_SHIZUKU:
+                return getString(R.string.privilege_shizuku);
+            default:
+                return getString(R.string.privilege_none);
+        }
+    }
+
+    private String privilegeState() {
+        switch (Privilege.mode()) {
+            case Privilege.MODE_ROOT:
+                return Privilege.shell() != null
+                        ? getString(R.string.privilege_state_root_ok)
+                        : getString(R.string.privilege_state_root_missing);
+            case Privilege.MODE_SHIZUKU:
+                switch (ShizukuShell.state()) {
+                    case ShizukuShell.STATE_READY:
+                        return getString(R.string.privilege_state_shizuku_ok,
+                                String.valueOf(ShizukuShell.version()));
+                    case ShizukuShell.STATE_NO_PERMISSION:
+                        return getString(R.string.privilege_state_shizuku_no_perm);
+                    case ShizukuShell.STATE_NO_BINDER:
+                        return getString(R.string.privilege_state_shizuku_no_binder);
+                    default:
+                        return getString(R.string.privilege_state_shizuku_missing);
+                }
+            default:
+                return getString(R.string.privilege_state_none);
+        }
+    }
+
+    private void pickTheme() {
+        String[] opts = {getString(R.string.theme_system), getString(R.string.theme_light),
+                getString(R.string.theme_dark)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_theme)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_THEME, 0), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_THEME, w);
+                    d.dismiss();
+                    if (App.get() != null) {
+                        App.get().applyTheme();
+                    }
+                    recreate();
+                })
+                .show();
+    }
+
+    private void pickLanguage() {
+        String[] opts = {"跟随系统 / System", "中文", "English"};
+        String[] tags = {"", "zh", "en"};
+        int cur = 0;
+        String now = Prefs.getString(Prefs.KEY_LANG, "");
+        for (int i = 0; i < tags.length; i++) {
+            if (tags[i].equals(now)) {
+                cur = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_language)
+                .setSingleChoiceItems(opts, cur, (d, w) -> {
+                    Prefs.putString(Prefs.KEY_LANG, tags[w]);
+                    d.dismiss();
+                    AppCompatDelegate.setApplicationLocales(
+                            tags[w].isEmpty() ? LocaleListCompat.getEmptyLocaleList()
+                                    : LocaleListCompat.forLanguageTags(tags[w]));
+                    recreate();
+                })
+                .show();
+    }
+
+    private void pickPrivilege() {
+        String[] opts = {getString(R.string.privilege_none), getString(R.string.privilege_root),
+                getString(R.string.privilege_shizuku)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_privilege)
+                .setSingleChoiceItems(opts, Privilege.mode(), (d, w) -> {
+                    d.dismiss();
+                    Privilege.setMode(w);
+                    if (w == Privilege.MODE_SHIZUKU) {
+                        ShizukuBinderState.invalidate();
+                        if (ShizukuShell.ping() && !ShizukuShell.hasPermission()) {
+                            ShizukuShell.request(REQ_SHIZUKU);
+                        }
+                    }
+                    refreshPrivilege();
+                    build();
+                })
+                .show();
+    }
+
+    private void refreshPrivilege() {
+        Privilege.refresh((ok, detail) -> runOnUiThread(this::build));
+    }
+
+    private void openAllFiles() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+}

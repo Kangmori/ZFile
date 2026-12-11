@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item android:id="@+id/action_refresh" android:title="@string/menu_refresh" app:showAsAction="never" />
+    <item android:id="@+id/action_sort" android:title="@string/menu_sort" app:showAsAction="never" />
+    <item android:id="@+id/action_hidden" android:title="@string/menu_hidden" app:showAsAction="never" />
+    <item android:id="@+id/action_grid" android:title="@string/menu_grid" app:showAsAction="never" />
+    <item android:id="@+id/action_search" android:title="@string/menu_search" app:showAsAction="never" />
+    <item android:id="@+id/action_jump" android:title="@string/menu_jump" app:showAsAction="never" />
+    <item android:id="@+id/action_bookmark" android:title="@string/menu_bookmark" app:showAsAction="never" />
+    <item android:id="@+id/action_recent" android:title="@string/menu_recent" app:showAsAction="never" />
+    <item android:id="@+id/action_bookmarks" android:title="@string/menu_bookmarks" app:showAsAction="never" />
+    <item android:id="@+id/action_privilege" android:title="@string/menu_privilege" app:showAsAction="never" />
+    <item android:id="@+id/action_settings" android:title="@string/settings" app:showAsAction="never" />
+    <item android:id="@+id/action_about" android:title="@string/about" app:showAsAction="never" />
+</menu>

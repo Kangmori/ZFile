@@ -1,0 +1,59 @@
+package com.zfile.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+public final class Prefs {
+
+    public static final String KEY_THEME = "theme";
+    public static final String KEY_LANG = "lang";
+    public static final String KEY_SHOW_HIDDEN = "show_hidden";
+    public static final String KEY_GRID = "grid";
+    public static final String KEY_SORT = "sort";
+    public static final String KEY_SORT_DESC = "sort_desc";
+    public static final String KEY_PRIVILEGE = "privilege";
+    public static final String KEY_LAST_DIR = "last_dir";
+    public static final String KEY_ALLFILES_ASKED = "allfiles_asked";
+    public static final String KEY_BOOKMARKS = "bookmarks";
+    public static final String KEY_RECENT = "recent";
+
+    private static SharedPreferences sp;
+
+    private Prefs() {
+    }
+
+    public static void init(Context c) {
+        if (sp == null) {
+            sp = c.getApplicationContext().getSharedPreferences("zfile", Context.MODE_PRIVATE);
+        }
+    }
+
+    private static SharedPreferences sp() {
+        return sp;
+    }
+
+    public static int getInt(String key, int def) {
+        return sp().getInt(key, def);
+    }
+
+    public static void putInt(String key, int value) {
+        sp().edit().putInt(key, value).apply();
+    }
+
+    public static boolean getBool(String key, boolean def) {
+        return sp().getBoolean(key, def);
+    }
+
+    public static void putBool(String key, boolean value) {
+        sp().edit().putBoolean(key, value).apply();
+    }
+
+    public static String getString(String key, String def) {
+        String v = sp().getString(key, def);
+        return v == null ? def : v;
+    }
+
+    public static void putString(String key, String value) {
+        sp().edit().putString(key, value).apply();
+    }
+}

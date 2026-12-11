@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZFile</string>
+    <string name="settings">设置</string>
+    <string name="about">关于</string>
+
+    <string name="root_dir">根目录</string>
+    <string name="storage">存储</string>
+    <string name="internal_storage">内部存储</string>
+
+    <string name="menu_sort">排序</string>
+    <string name="menu_sort_name">名称</string>
+    <string name="menu_sort_size">大小</string>
+    <string name="menu_sort_date">日期</string>
+    <string name="menu_sort_asc">升序</string>
+    <string name="menu_sort_desc">降序</string>
+    <string name="menu_hidden">显示隐藏文件</string>
+    <string name="menu_new_folder">新建文件夹</string>
+    <string name="menu_extract">解压到当前目录</string>
+    <string name="menu_compress">压缩</string>
+    <string name="menu_copy">复制</string>
+    <string name="menu_move">移动</string>
+    <string name="menu_paste">粘贴</string>
+    <string name="menu_delete">删除</string>
+    <string name="menu_rename">重命名</string>
+    <string name="menu_info">属性</string>
+    <string name="menu_refresh">刷新</string>
+    <string name="menu_open_with">用其他应用打开</string>
+    <string name="menu_privilege">权限状态</string>
+
+    <string name="privilege_none">无（仅应用沙箱）</string>
+    <string name="privilege_root">Root（su）</string>
+    <string name="privilege_shizuku">Shizuku</string>
+    <string name="privilege_state_none">无特权——/Android/data 与 /data 只读</string>
+    <string name="privilege_state_root_ok">Root 可用</string>
+    <string name="privilege_state_root_missing">未找到 su 或被拒绝</string>
+    <string name="privilege_state_shizuku_ok">Shizuku 已连接（v%1$s）</string>
+    <string name="privilege_state_shizuku_no_binder">Shizuku 已安装但未运行</string>
+    <string name="privilege_state_shizuku_no_perm">Shizuku 已连接——尚未授权</string>
+    <string name="privilege_state_shizuku_missing">未找到 Shizuku</string>
+    <string name="privilege_grant">申请 Shizuku 授权</string>
+    <string name="privilege_open_manager">打开 Shizuku</string>
+
+    <string name="setting_language">语言</string>
+    <string name="setting_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="setting_privilege">特权访问</string>
+    <string name="setting_show_hidden">显示隐藏文件</string>
+    <string name="setting_grid">网格视图</string>
+
+    <string name="all_files_title">完全访问存储</string>
+    <string name="all_files_message">ZFile 需要“所有文件访问权限”才能管理应用沙箱之外的压缩包与目录。</string>
+    <string name="all_files_grant">去授权</string>
+    <string name="cancel">取消</string>
+    <string name="ok">确定</string>
+    <string name="create">创建</string>
+    <string name="rename">重命名</string>
+    <string name="delete">删除</string>
+    <string name="delete_confirm">删除 %1$d 个项目？</string>
+    <string name="folder_name">文件夹名称</string>
+    <string name="empty_dir">此文件夹为空</string>
+    <string name="need_privilege">此目录在应用沙箱之外，需开启 Root 或 Shizuku 才能读写。</string>
+    <string name="shell_ready">正在通过 %1$s 浏览</string>
+    <string name="loading">加载中…</string>
+    <string name="selected_count">已选 %1$d 项</string>
+    <string name="toast_copied">已复制 %1$d 项</string>
+    <string name="toast_moved">已移动 %1$d 项</string>
+    <string name="toast_deleted">已删除 %1$d 项</string>
+    <string name="toast_failed">失败：%1$s</string>
+    <string name="toast_no_privilege">权限不足——请开启 Root 或 Shizuku</string>
+    <string name="extracting">正在解压…</string>
+    <string name="extracted">已解压 %1$d 个文件到 %2$s</string>
+    <string name="compressing">正在压缩…</string>
+    <string name="compressed">已生成 %1$s</string>
+    <string name="extract_here">解压到当前目录</string>
+    <string name="compressed_name">压缩包</string>
+
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_intro">一个面向 Android 17（API 37）从零编写的小巧文件管理器与压缩包工具。</string>
+    <string name="about_oss">使用的开源项目</string>
+    <string name="about_oss_body">7-Zip — LGPL-2.1 + unRAR 限制\n    https://www.7-zip.org\n\nUnRAR — RARLAB unRAR 许可\n    https://www.rarlab.com\n\nlibiconv — LGPL-2.1\n    https://www.gnu.org/software/libiconv\n\nZstandard — BSD-3-Clause\n    https://github.com/facebook/zstd\n\nLZ4 — BSD-2-Clause\n    https://github.com/lz4/lz4\n\nFast LZMA2 — BSD-3-Clause\n    https://github.com/conor42/fast-lzma2\n\nlibarchive — BSD-2-Clause\n    https://github.com/libarchive/libarchive\n\nShizuku API — Apache-2.0\n    https://github.com/RikkaApps/Shizuku-API\n\nAndroidX / Material Components — Apache-2.0\n    https://developer.android.com/jetpack\n\nApache Commons Compress — Apache-2.0\n    https://commons.apache.org/proper/commons-compress</string>
+    <string name="archive_entries">%1$d 个条目 · %2$s</string>
+    <string name="extract_to_sub">解压到 "%1$s/"</string>
+    <string name="overwrite_title">目标目录已有同名文件</string>
+    <string name="overwrite_skip">跳过已存在</string>
+    <string name="overwrite_yes">覆盖</string>
+    <string name="compress_format">压缩格式</string>
+    <string name="format_zip">ZIP (.zip)</string>
+    <string name="format_7z">7-Zip (.7z)</string>
+    <string name="unsupported_archive">不支持的压缩格式</string>    <string name="storage_roots">存储</string>
+    <string name="menu_home">回到存储目录</string>
+    <string name="menu_jump">跳转到路径</string>
+    <string name="menu_bookmark">收藏当前目录</string>
+    <string name="menu_bookmarks">收藏夹</string>
+    <string name="menu_grid">网格视图</string>
+    <string name="menu_list">列表视图</string>
+    <string name="menu_invert">反选</string>
+    <string name="menu_cut">剪切</string>
+    <string name="menu_up">上一级</string>
+    <string name="new_file">新建文件</string>
+    <string name="path_hint">/storage/emulated/0/…</string>
+    <string name="bookmark_added">已收藏</string>
+    <string name="bookmark_empty">收藏夹为空</string>
+    <string name="status_items">%1$d 项 · %2$s</string>
+    <string name="status_selected">已选 %1$d 项</string>
+    <string name="password_title">需要密码</string>
+    <string name="password_hint">压缩包密码</string>
+    <string name="extract_selected">解压所选（%1$d）</string>
+    <string name="extract_all">全部解压</string>
+    <string name="select_all">全选</string>
+    <string name="dir_size">目录大小：%1$s</string>
+    <string name="calc_size">正在统计…</string>    <string name="more">更多</string>
+    <string name="multi_select">多选</string>
+    <string name="fav_add">收藏</string>
+    <string name="fav_remove">移除收藏</string>
+    <string name="menu_search">搜索</string>
+    <string name="search_hint">文件名包含…</string>
+    <string name="search_empty">此目录树中没有匹配项</string>
+    <string name="password_optional">密码（留空不加密）</string>
+    <string name="level_store">仅存储</string>
+    <string name="level_normal">压缩</string>    <string name="archive_name">压缩包名称</string>
+    <string name="compress_level">压缩级别</string>
+    <string name="level_fast">快速</string>
+    <string name="level_max">极限</string>
+    <string name="encrypt_names">加密文件名（7z）</string>
+    <string name="rename_single_only">请只选中一个项目再重命名</string>
+    <string name="file_exists">同名文件已存在</string>    <string name="create_archive">创建压缩包</string>
+    <string name="menu_recent">最近访问</string>
+    <string name="recent_empty">暂无最近访问</string>
+    <string name="clear">清空</string>
+    <string name="opening">正在打开…</string>
+    <string name="not_archive">不是压缩包</string>
+</resources>

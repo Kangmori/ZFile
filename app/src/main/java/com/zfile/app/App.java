@@ -1,0 +1,123 @@
+package com.zfile.app;
+
+import android.app.Application;
+import android.content.Context;
+import android.os.Build;
+import android.os.Environment;
+import android.util.Log;
+
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+public class App extends Application {
+
+    private static final String TAG = "ZFile";
+    private static App sInstance;
+
+    public static App get() {
+        return sInstance;
+    }
+
+    public static Context ctx() {
+        return sInstance;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        sInstance = this;
+
+        installCrashLog();
+        Prefs.init(this);
+        applyTheme();
+        applyLanguage();
+        diag("app started, sdk=" + Build.VERSION.SDK_INT
+                + " allFiles=" + hasAllFilesAccess(this)
+                + " abi=" + Build.SUPPORTED_ABIS[0]);
+    }
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        sInstance = this;
+    }
+
+    public static boolean hasAllFilesAccess(Context c) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return true;
+    }
+
+    void applyTheme() {
+        int mode = Prefs.getInt(Prefs.KEY_THEME, 0);
+        switch (mode) {
+            case 1:
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
+                break;
+            case 2:
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+                break;
+            default:
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+                break;
+        }
+    }
+
+    void applyLanguage() {
+        String tag = Prefs.getString(Prefs.KEY_LANG, "");
+        if (tag.isEmpty()) {
+            return;
+        }
+        LocaleListCompat want = LocaleListCompat.forLanguageTags(tag);
+        if (!want.equals(AppCompatDelegate.getApplicationLocales())) {
+            AppCompatDelegate.setApplicationLocales(want);
+        }
+    }
+
+    // ------------------------------------------------------------------ diag
+
+    private void installCrashLog() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            StringWriter sw = new StringWriter();
+            e.printStackTrace(new PrintWriter(sw));
+            diag("UNCAUGHT thread=" + t.getName() + "\n" + sw);
+            if (prev != null) {
+                prev.uncaughtException(t, e);
+            }
+        });
+    }
+
+    public static void diag(String message) {
+        Log.i(TAG, message);
+        try {
+            File dir = sInstance == null ? null : sInstance.getExternalFilesDir(null);
+            if (dir == null) {
+                return;
+            }
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            String stamp = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+                    .format(new Date());
+            File logFile = new File(dir, "zfile-diag.log");
+            if (logFile.length() > 512 * 1024) {
+                //noinspection ResultOfMethodCallIgnored
+                logFile.delete();
+            }
+            FileOutputStream fos = new FileOutputStream(logFile, true);
+            fos.write((stamp + " " + message + "\n").getBytes("UTF-8"));
+            fos.close();
+        } catch (Throwable ignored) {
+        }
+    }
+}

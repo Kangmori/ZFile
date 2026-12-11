@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/colorSurface">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="?attr/colorSurface"
+        app:navigationIcon="@drawable/ic_up" />
+
+    <HorizontalScrollView
+        android:id="@+id/crumbScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
+
+        <LinearLayout
+            android:id="@+id/crumb"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical" />
+    </HorizontalScrollView>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingBottom="12dp" />
+
+        <TextView
+            android:id="@+id/empty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:paddingStart="32dp"
+            android:paddingEnd="32dp"
+            android:gravity="center"
+            android:visibility="gone"
+            android:text="@string/empty_dir"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:visibility="gone" />
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/fab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="16dp"
+            android:src="@drawable/ic_folder"
+            android:contentDescription="@string/menu_new_folder" />
+    </FrameLayout>
+
+    <!-- selection action bar: only visible while items are selected -->
+    <LinearLayout
+        android:id="@+id/selectionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        android:background="?attr/colorSurfaceContainerHighest">
+
+        <LinearLayout
+            android:id="@+id/actCopy"
+            style="@style/ZFileActionButton">
+            <ImageView style="@style/ZFileActionIcon" android:src="@drawable/ic_copy" />
+            <TextView style="@style/ZFileActionLabel" android:text="@string/menu_copy" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/actCut"
+            style="@style/ZFileActionButton">
+            <ImageView style="@style/ZFileActionIcon" android:src="@drawable/ic_cut" />
+            <TextView style="@style/ZFileActionLabel" android:text="@string/menu_cut" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/actDelete"
+            style="@style/ZFileActionButton">
+            <ImageView style="@style/ZFileActionIcon" android:src="@drawable/ic_delete" />
+            <TextView style="@style/ZFileActionLabel" android:text="@string/menu_delete" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/actRename"
+            style="@style/ZFileActionButton">
+            <ImageView style="@style/ZFileActionIcon" android:src="@drawable/ic_rename" />
+            <TextView style="@style/ZFileActionLabel" android:text="@string/menu_rename" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/actMore"
+            style="@style/ZFileActionButton">
+            <ImageView style="@style/ZFileActionIcon" android:src="@drawable/ic_more" />
+            <TextView style="@style/ZFileActionLabel" android:text="@string/more" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/bottomArea"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="?attr/colorSurfaceContainer">
+
+        <HorizontalScrollView
+            android:id="@+id/favScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="4dp">
+
+            <LinearLayout
+                android:id="@+id/favRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="11sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <ImageView
+                android:id="@+id/btnHome"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:padding="7dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_home"
+                android:contentDescription="@string/menu_home" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
