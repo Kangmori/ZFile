@@ -138,6 +138,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             com.zfile.app.index.IndexService.startIfEmpty(this);
         }
         startIndexStrip();
+        String preset = getIntent() == null ? null : getIntent().getStringExtra("search");
+        if (preset != null && !preset.isEmpty()) {
+            Intent s = new Intent(this, SearchActivity.class);
+            s.putExtra(SearchActivity.EXTRA_ROOT, currentDir == null
+                    ? "/" : currentDir.getAbsolutePath());
+            s.putExtra(SearchActivity.EXTRA_QUERY, preset);
+            startActivity(s);
+        }
 
         applyInsets();
 
@@ -208,6 +216,26 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         indexHandler.removeCallbacks(indexTick);
         indexHandler.post(indexTick);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) {
+            return;
+        }
+        String path = intent.getStringExtra("path");
+        if (path != null && new java.io.File(path).isDirectory()) {
+            load(new java.io.File(path));
+        }
+        String preset = intent.getStringExtra("search");
+        if (preset != null && !preset.isEmpty()) {
+            Intent s = new Intent(this, SearchActivity.class);
+            s.putExtra(SearchActivity.EXTRA_ROOT, currentDir == null
+                    ? "/" : currentDir.getAbsolutePath());
+            s.putExtra(SearchActivity.EXTRA_QUERY, preset);
+            startActivity(s);
+        }
     }
     private void applyLayoutManager() {
         if (adapter.viewMode() == 2) {

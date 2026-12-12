@@ -191,10 +191,15 @@ public final class FileIndex extends SQLiteOpenHelper {
     // ------------------------------------------------------------------- read
 
     public List<FileItem> search(String query, int limit) {
+        long t0 = android.os.SystemClock.uptimeMillis();
         List<FileItem> out = searchFts(query, limit);
+        String via = "fts";
         if (out.isEmpty()) {
             out = searchLike(query, limit);
+            via = "like";
         }
+        com.zfile.app.App.diag("index search '" + query + "' via " + via + " -> "
+                + out.size() + " in " + (android.os.SystemClock.uptimeMillis() - t0) + "ms");
         return out;
     }
 

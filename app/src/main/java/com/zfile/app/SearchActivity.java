@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class SearchActivity extends AppCompatActivity implements FileAdapter.Listener {
 
     public static final String EXTRA_ROOT = "root";
+    public static final String EXTRA_QUERY = "q";
 
     private static final int ENGINE_INDEX = 0;
     private static final int ENGINE_MEDIASTORE = 1;
@@ -136,6 +137,13 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         });
 
         buildChips();
+        String preset = getIntent() == null ? null
+                : getIntent().getStringExtra(EXTRA_QUERY);
+        if (preset != null && !preset.isEmpty()) {
+            input.setText(preset);
+            input.setSelection(preset.length());
+            handler.postDelayed(() -> start(preset), 120);
+        }
         input.requestFocus();
         input.addTextChangedListener(new TextWatcher() {
             @Override
