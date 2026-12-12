@@ -293,4 +293,6 @@
     <string name="setting_compress_level">Default compression level</string>
     <string name="busy_leave_title">Operation in progress</string>
     <string name="busy_leave_msg">Leave this screen and abort it?</string>
-</resources>
+    <string name="pull_hold_progress">Keep holding… %1$s s</string>
+    <string name="pull_index_ready">Release to refresh the index</string>
+    <string name="disk_text">%1$s used | %2$s free | %3$s total</string></resources>

@@ -1,6 +1,8 @@
 package com.zfile.app.ui;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -13,25 +15,26 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
 /**
- * Pull-down header for the browser.
+ * Pull-down header with two stops.
  *
- * <p>Two stops, decided purely by how far the finger travels: a normal pull (past
- * {@code refreshAt}) refreshes the folder on release, and a much longer pull (past
- * {@code indexAt}) refreshes the index instead. Sliding back up moves the hint back
- * down the ladder, so the gesture is reversible until the finger lifts.
+ * <p>Past {@code refreshAt} the hint says "release to refresh". Pull further, past
+ * {@code holdAt}, it says "keep holding" and a three-second countdown starts; when that
+ * expires the stop becomes "release to refresh the index". Sliding back up steps the whole
+ * thing down again, so nothing is committed until the finger lifts.
  */
 public class PullRefreshLayout extends FrameLayout {
 
     public interface Listener {
-        /** Pulled past the refresh stop and released. */
         void onRefresh();
 
-        /** Pulled past the index stop and released. */
         void onHoldRefresh();
     }
 
+    private static final long HOLD_MS = 3000L;
+
     private final int refreshAt;
-    private final int indexAt;
+    private final int holdAt;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private RecyclerView list;
     private TextView hint;
@@ -39,6 +42,9 @@ public class PullRefreshLayout extends FrameLayout {
 
     private boolean enabled = true;
     private float downY;
+    private long holdStart;
+    private boolean holding;
+    private boolean armedForIndex;
 
     public PullRefreshLayout(@NonNull Context context) {
         this(context, null);
@@ -48,10 +54,9 @@ public class PullRefreshLayout extends FrameLayout {
         super(context, attrs);
         float d = getResources().getDisplayMetrics().density;
         refreshAt = (int) (d * 72);
-        indexAt = (int) (d * 140);
+        holdAt = (int) (d * 230);
     }
 
-    /** Pull-to-refresh can be switched off in settings. */
     public void setPullEnabled(boolean on) {
         enabled = on;
     }
@@ -106,15 +111,15 @@ public class PullRefreshLayout extends FrameLayout {
     public boolean onTouchEvent(MotionEvent ev) {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
-                showHint(ev.getY() - downY);
+                update(ev.getY() - downY);
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
+                boolean index = armedForIndex;
                 float dy = ev.getY() - downY;
-                downY = 0;
-                hideHint();
+                reset();
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP && listener != null) {
-                    if (dy >= indexAt) {
+                    if (index) {
                         listener.onHoldRefresh();
                     } else if (dy >= refreshAt) {
                         listener.onRefresh();
@@ -127,32 +132,77 @@ public class PullRefreshLayout extends FrameLayout {
         }
     }
 
-    /** The hint follows the distance travelled; sliding back up steps it back down. */
-    private void showHint(float dy) {
+    /** Decides which stop the gesture is currently sitting on. */
+    private void update(float dy) {
         if (hint == null) {
             return;
         }
         hint.setAlpha(Math.max(0.25f, Math.min(1f, dy / refreshAt)));
-        if (dy >= indexAt) {
-            setText(com.zfile.app.R.string.pull_hold);
-        } else if (dy >= refreshAt) {
-            setText(com.zfile.app.R.string.pull_release);
-        } else {
-            setText(com.zfile.app.R.string.pull_pull);
-        }
-    }
 
-    private void hideHint() {
-        if (hint == null) {
+        if (dy < holdAt) {
+            // stepped back above the hold zone: drop the countdown
+            holding = false;
+            armedForIndex = false;
+            handler.removeCallbacks(tick);
+            setText(dy >= refreshAt
+                    ? com.zfile.app.R.string.pull_release
+                    : com.zfile.app.R.string.pull_pull, null);
             return;
         }
-        hint.animate().alpha(0f).setDuration(120).start();
+
+        if (!holding) {
+            holding = true;
+            holdStart = System.currentTimeMillis();
+            handler.removeCallbacks(tick);
+            handler.post(tick);
+        }
+        if (armedForIndex) {
+            setText(com.zfile.app.R.string.pull_index_ready, null);
+        } else {
+            long left = Math.max(0, HOLD_MS - (System.currentTimeMillis() - holdStart));
+            setText(com.zfile.app.R.string.pull_hold_progress,
+                    String.valueOf((left + 999) / 1000));
+        }
     }
 
-    private void setText(int res) {
-        if (hint.getTag() == null || (int) hint.getTag() != res) {
-            hint.setTag(res);
-            hint.setText(res);
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!holding) {
+                return;
+            }
+            long elapsed = System.currentTimeMillis() - holdStart;
+            if (elapsed >= HOLD_MS) {
+                armedForIndex = true;
+                if (hint != null) {
+                    setText(com.zfile.app.R.string.pull_index_ready, null);
+                }
+                return;
+            }
+            if (hint != null) {
+                long left = Math.max(0, HOLD_MS - elapsed);
+                setText(com.zfile.app.R.string.pull_hold_progress,
+                        String.valueOf((left + 999) / 1000));
+            }
+            handler.postDelayed(this, 200);
+        }
+    };
+
+    private void reset() {
+        holding = false;
+        armedForIndex = false;
+        handler.removeCallbacks(tick);
+        downY = 0;
+        if (hint != null) {
+            hint.animate().alpha(0f).setDuration(120).start();
+        }
+    }
+
+    private void setText(int res, String arg) {
+        String text = arg == null ? getContext().getString(res)
+                : getContext().getString(res, arg);
+        if (!text.contentEquals(hint.getText())) {
+            hint.setText(text);
         }
     }
 }

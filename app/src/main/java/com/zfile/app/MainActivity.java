@@ -1410,13 +1410,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
      * The one status bar under the breadcrumb. Priority: an operation in flight, then a
      * running index build, then whatever waits in the clipboard.
      */
-    /** Free space of the volume the current folder lives on, shown in the bottom bar. */
+    /** Volume usage of the current folder, written out in the bottom bar. */
     private void updateDisk() {
-        View box = findViewById(R.id.diskBox);
-        com.google.android.material.progressindicator.LinearProgressIndicator bar =
-                findViewById(R.id.diskBar);
         TextView label = findViewById(R.id.diskText);
-        if (box == null || bar == null || label == null) {
+        if (label == null) {
             return;
         }
         try {
@@ -1427,17 +1424,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             long total = stat.getBlockCountLong() * stat.getBlockSizeLong();
             long free = stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
             if (total <= 0) {
-                box.setVisibility(View.GONE);
+                label.setVisibility(View.GONE);
                 return;
             }
-            int used = (int) Math.round((total - free) * 100.0 / total);
-            box.setVisibility(View.VISIBLE);
-            bar.setProgressCompat(used, true);
-            label.setText(getString(R.string.disk_usage,
-                    android.text.format.Formatter.formatShortFileSize(this, free)));
+            label.setVisibility(View.VISIBLE);
+            label.setText(getString(R.string.disk_text,
+                    fmtSize(total - free), fmtSize(free), fmtSize(total)));
         } catch (Throwable e) {
-            box.setVisibility(View.GONE);
+            label.setVisibility(View.GONE);
         }
+    }
+
+    private static String fmtSize(long bytes) {
+        return android.text.format.Formatter.formatShortFileSize(
+                App.ctx(), bytes);
     }
     private void updateStatusBar() {
         View bar = findViewById(R.id.statusBar);

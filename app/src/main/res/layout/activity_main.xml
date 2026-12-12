@@ -226,31 +226,15 @@
                 android:ellipsize="end"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
-            <LinearLayout
-                android:id="@+id/diskBox"
+            <TextView
+                android:id="@+id/diskText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:gravity="center_vertical"
+                android:paddingStart="6dp"
                 android:paddingEnd="10dp"
-                android:paddingStart="6dp">
-
-                <com.google.android.material.progressindicator.LinearProgressIndicator
-                    android:id="@+id/diskBar"
-                    android:layout_width="64dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="1dp"
-                    app:trackCornerRadius="3dp"
-                    app:trackThickness="4dp" />
-
-                <TextView
-                    android:id="@+id/diskText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:textSize="9sp"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
+                android:maxLines="1"
+                android:textSize="10sp"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <ImageView
                 android:id="@+id/btnHome"

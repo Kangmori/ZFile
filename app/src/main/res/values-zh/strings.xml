@@ -293,4 +293,6 @@
     <string name="setting_compress_level">默认压缩级别</string>
     <string name="busy_leave_title">操作进行中</string>
     <string name="busy_leave_msg">要离开并中止这次操作吗？</string>
-</resources>
+    <string name="pull_hold_progress">继续保持… %1$s 秒</string>
+    <string name="pull_index_ready">松开更新索引</string>
+    <string name="disk_text">%1$s 已用 | %2$s 可用 | %3$s 总计</string></resources>
