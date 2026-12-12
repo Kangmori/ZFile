@@ -51,6 +51,14 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 : getIntent().getIntExtra(EXTRA_SECTION, SECTION_UI);
         toolbar.setTitle(titleOf(section));
         toolbar.setNavigationOnClickListener(v -> finish());
+        toolbar.inflateMenu(R.menu.settings);
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_reset) {
+                askReset();
+                return true;
+            }
+            return false;
+        });
         container = findViewById(R.id.container);
 
         View root = findViewById(R.id.root);
@@ -73,6 +81,20 @@ public class SettingsSectionActivity extends AppCompatActivity {
         build();
     }
 
+    private void askReset() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.reset_defaults)
+                .setMessage(R.string.reset_confirm)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.reset_defaults, (d, w) -> {
+                    Prefs.resetAll();
+                    recreate();
+                    android.widget.Toast.makeText(this, R.string.reset_done,
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    build();
+                })
+                .show();
+    }
     private void build() {
         container.removeAllViews();
 

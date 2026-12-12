@@ -36,6 +36,23 @@ public final class Prefs {
     private Prefs() {
     }
 
+    /**
+     * Restores every preference to its default. Index bookkeeping is kept, otherwise a
+     * perfectly good index would look unbuilt.
+     */
+    public static void resetAll() {
+        if (sp == null) {
+            return;
+        }
+        int indexAt = getInt(KEY_INDEX_AT, 0);
+        int rows = getInt(KEY_INDEX_ROWS, 0);
+        int kb = getInt(KEY_INDEX_KB, 0);
+        sp.edit().clear().apply();
+        putInt(KEY_INDEX_AT, indexAt);
+        putInt(KEY_INDEX_ROWS, rows);
+        putInt(KEY_INDEX_KB, kb);
+    }
+
     public static void init(Context c) {
         if (sp == null) {
             sp = c.getApplicationContext().getSharedPreferences("zfile", Context.MODE_PRIVATE);

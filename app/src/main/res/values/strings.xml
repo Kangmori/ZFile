@@ -244,4 +244,18 @@
     <string name="loc_pictures">Pictures</string>
     <string name="loc_music">Music</string>
     <string name="loc_movies">Movies</string>
+    <string name="pull_pull">Pull to refresh</string>
+    <string name="pull_release">Release to refresh</string>
+    <string name="pull_hold">Keep holding to refresh the index</string>
+    <string name="pull_holding">Refreshing the index…</string>
+    <string name="fab_new">New</string>
+    <string name="new_text_file">New text file</string>
+    <string name="compress_here">Compress to this folder (zip)</string>
+    <string name="clipboard_title">Clipboard</string>
+    <string name="clipboard_empty">Clipboard is empty</string>
+    <string name="clipboard_clear">Clear clipboard</string>
+    <string name="clipboard_cleared">Clipboard cleared</string>
+    <string name="reset_defaults">Reset all settings</string>
+    <string name="reset_done">Settings restored to defaults</string>
+    <string name="reset_confirm">Restore every setting to its default value? Files and the index are untouched.</string>
 </resources>

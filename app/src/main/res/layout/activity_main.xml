@@ -69,12 +69,31 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/list"
+        <com.zfile.app.ui.PullRefreshLayout
+            android:id="@+id/pull"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="12dp" />
+            android:layout_height="match_parent">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingBottom="12dp" />
+
+            <TextView
+                android:id="@+id/pullHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top"
+                android:gravity="center"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:textSize="11sp"
+                android:text="@string/pull_pull"
+                android:alpha="0"
+                android:textColor="?attr/colorPrimary" />
+        </com.zfile.app.ui.PullRefreshLayout>
 
         <TextView
             android:id="@+id/empty"
@@ -101,8 +120,8 @@
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|end"
             android:layout_margin="16dp"
-            android:src="@drawable/ic_folder"
-            android:contentDescription="@string/menu_new_folder" />
+            android:src="@drawable/ic_add"
+            android:contentDescription="@string/fab_new" />
     </FrameLayout>
 
     <!-- selection action bar: only visible while items are selected -->

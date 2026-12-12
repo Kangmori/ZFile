@@ -244,4 +244,18 @@
     <string name="loc_pictures">图片</string>
     <string name="loc_music">音乐</string>
     <string name="loc_movies">视频</string>
+    <string name="pull_pull">下拉刷新</string>
+    <string name="pull_release">松开刷新</string>
+    <string name="pull_hold">继续保持以更新索引</string>
+    <string name="pull_holding">正在更新索引…</string>
+    <string name="fab_new">新建</string>
+    <string name="new_text_file">新建文本文档</string>
+    <string name="compress_here">压缩至当前目录（zip）</string>
+    <string name="clipboard_title">剪贴板</string>
+    <string name="clipboard_empty">剪贴板为空</string>
+    <string name="clipboard_clear">清空剪贴板</string>
+    <string name="clipboard_cleared">剪贴板已清空</string>
+    <string name="reset_defaults">恢复默认设置</string>
+    <string name="reset_done">已恢复默认设置</string>
+    <string name="reset_confirm">把所有设置项恢复为默认值？文件和索引不受影响。</string>
 </resources>

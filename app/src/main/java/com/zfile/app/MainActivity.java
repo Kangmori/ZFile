@@ -124,6 +124,34 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         findViewById(R.id.btnHome).setOnClickListener(v -> goHome());
 
         fab.setOnClickListener(v -> showFabMenu());
+        fab.setOnLongClickListener(v -> {
+            if (clip.isEmpty()) {
+                return false;
+            }
+            clip.clear();
+            clipCut = false;
+            updateFab();
+            toast(getString(R.string.clipboard_cleared));
+            return true;
+        });
+
+        com.zfile.app.ui.PullRefreshLayout pull = findViewById(R.id.pull);
+        if (pull != null) {
+            pull.setListener(new com.zfile.app.ui.PullRefreshLayout.Listener() {
+                @Override
+                public void onRefresh() {
+                    if (currentDir != null) {
+                        load(currentDir);
+                    }
+                }
+
+                @Override
+                public void onHoldRefresh() {
+                    com.zfile.app.index.IndexService.startRescan(MainActivity.this);
+                    toast(getString(R.string.pull_holding));
+                }
+            });
+        }
         // warm up the native 7-Zip backend (extract + chmod + version probe)
         Privilege.pool().execute(Native7z::available);
         App.applySystemBarAppearance(this);
@@ -809,6 +837,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         clip.clear();
         clip.addAll(paths);
         clipCut = cut;
+        updateFab();
         toast(getString(cut ? R.string.menu_cut : R.string.menu_copy) + " " + paths.size());
         exitSelection();
     }
@@ -926,6 +955,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             clip.clear();
             clip.add(item.path);
             clipCut = false;
+            updateFab();
             toast(getString(R.string.menu_copy) + " " + item.name);
         });
         labels.add(getString(R.string.menu_cut));
@@ -933,6 +963,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             clip.clear();
             clip.add(item.path);
             clipCut = true;
+            updateFab();
             toast(getString(R.string.menu_cut) + " " + item.name);
         });
         if (!item.dir) {
@@ -1003,22 +1034,99 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return true;
     }
 
+    /** FAB menu: plain "new" when the clipboard is empty, action list when it is not. */
     private void showFabMenu() {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
+
         labels.add(getString(R.string.menu_new_folder));
         actions.add(this::promptNewFolder);
-        labels.add(getString(R.string.new_file));
-        actions.add(this::promptNewFile);
-        if (!clip.isEmpty()) {
+
+        if (clip.isEmpty()) {
+            labels.add(getString(R.string.new_text_file));
+            actions.add(this::promptNewTextFile);
+        } else {
             labels.add(getString(R.string.menu_paste) + " (" + clip.size() + ")");
             actions.add(this::doPaste);
+            labels.add(getString(R.string.compress_here));
+            actions.add(this::compressCurrentSelectionOrHere);
+            labels.add(getString(R.string.clipboard_title) + " (" + clip.size() + ")");
+            actions.add(this::showClipboard);
         }
+
         new MaterialAlertDialogBuilder(this)
                 .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
                 .show();
     }
 
+    /** Compress whatever is selected, or the clipboard, or just the folder itself. */
+    private void compressCurrentSelectionOrHere() {
+        List<String> targets = selectedPaths();
+        if (targets.isEmpty() && !clip.isEmpty()) {
+            targets = new ArrayList<>(clip);
+        }
+        if (targets.isEmpty() && currentDir != null) {
+            targets = Collections.singletonList(currentDir.getAbsolutePath());
+        }
+        askCompress(targets);
+    }
+
+    private void showClipboard() {
+        if (clip.isEmpty()) {
+            toast(getString(R.string.clipboard_empty));
+            return;
+        }
+        final List<String> items = new ArrayList<>(clip);
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            labels[i] = new File(items.get(i)).getName();
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.clipboard_title)
+                .setItems(labels, (d, w) -> {
+                    clip.remove(items.get(w));
+                    updateFab();
+                    if (!clip.isEmpty()) {
+                        showClipboard();
+                    }
+                })
+                .setNeutralButton(R.string.clipboard_clear, (d, w) -> {
+                    clip.clear();
+                    clipCut = false;
+                    updateFab();
+                })
+                .show();
+    }
+
+    /** Swaps the FAB between "new" and "pending clipboard", with a pulse for the latter. */
+    private void updateFab() {
+        if (fab == null) {
+            return;
+        }
+        boolean pending = !clip.isEmpty();
+        fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
+        fab.setContentDescription(getString(pending
+                ? R.string.clipboard_title : R.string.fab_new));
+        fab.animate().cancel();
+        fab.setScaleX(1f);
+        fab.setScaleY(1f);
+        if (pending) {
+            pulse();
+        }
+    }
+
+    private void pulse() {
+        if (fab == null) {
+            return;
+        }
+        fab.animate().scaleX(1.08f).scaleY(1.08f).setDuration(620)
+                .withEndAction(() -> {
+                    if (!clip.isEmpty() && fab != null) {
+                        fab.animate().scaleX(1f).scaleY(1f).setDuration(620)
+                                .withEndAction(this::pulse).start();
+                    }
+                }).start();
+    }
     private void promptJump() {
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -1215,6 +1323,40 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
+    private void promptNewTextFile() {
+        if (currentDir == null) {
+            return;
+        }
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setHint("untitled.txt");
+        et.setText("untitled.txt");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.new_text_file)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.create, (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        return;
+                    }
+                    if (!name.toLowerCase().endsWith(".txt")) {
+                        name = name + ".txt";
+                    }
+                    final String fileName = name;
+                    File target = new File(currentDir, fileName);
+                    Privilege.pool().execute(() -> {
+                        boolean ok = Fs.createFile(target);
+                        runOnUiThread(() -> {
+                            if (!ok) {
+                                toast(getString(R.string.toast_failed, fileName));
+                            }
+                            load(currentDir);
+                        });
+                    });
+                })
+                .show();
+    }
     private void promptRename(FileItem item) {
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
