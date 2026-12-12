@@ -258,7 +258,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(bars.left, bars.top, bars.right, 0);
-            bottomArea.setPadding(0, 0, 0, bars.bottom);
+            // the strip rides above the keyboard instead of behind it
+            bottomArea.setPadding(0, 0, 0, App.bottomInset(insets));
             return WindowInsetsCompat.CONSUMED;
         });
     }

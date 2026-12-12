@@ -88,6 +88,20 @@ public class App extends Application {
         }
     }
 
+
+    /**
+     * Bottom inset that keeps content above the navigation bar and, when the keyboard is
+     * open, above the keyboard too. Edge-to-edge activities do not get this for free.
+     */
+    public static int bottomInset(androidx.core.view.WindowInsetsCompat insets) {
+        androidx.core.graphics.Insets bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                        | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+        androidx.core.graphics.Insets ime = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.ime());
+        return Math.max(bars.bottom, ime.bottom);
+    }
+
     public static boolean hasAllFilesAccess(Context c) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             return Environment.isExternalStorageManager();

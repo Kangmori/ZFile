@@ -130,8 +130,11 @@ public final class Privilege {
         String brief = r == null ? "null"
                 : "code=" + r.code + " out="
                 + (flat.length() > 200 ? flat.substring(0, 200) + "\u2026" : flat);
-        App.diag("priv[" + s.id() + "] " + (command.length() > 200
-                ? command.substring(0, 200) + "\u2026" : command) + " -> " + brief);
+        // indexing runs hundreds of find calls; only failures are worth a log line
+        if (r == null || !r.ok() || !command.startsWith("find ")) {
+            App.diag("priv[" + s.id() + "] " + (command.length() > 200
+                    ? command.substring(0, 200) + "\u2026" : command) + " -> " + brief);
+        }
         return r;
     }
 

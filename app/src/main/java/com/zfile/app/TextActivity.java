@@ -72,7 +72,7 @@ public class TextActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets b = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(b.left, b.top, b.right, b.bottom);
+            v.setPadding(b.left, b.top, b.right, App.bottomInset(insets));
             return WindowInsetsCompat.CONSUMED;
         });
 
