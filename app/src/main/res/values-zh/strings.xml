@@ -140,4 +140,5 @@
     <string name="folder_duotone">双色</string>
     <string name="setting_dynamic_color">动态取色（Android 12+）</string>
     <string name="setting_appearance">外观</string>
-    <string name="opening_entry">正在解出 %1$s…</string></resources>
+    <string name="opening_entry">正在解出 %1$s…</string>    <string name="menu_view">查看与排序</string>
+</resources>

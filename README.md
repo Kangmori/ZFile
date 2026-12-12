@@ -80,7 +80,7 @@ directory junction/symlink, or keep `compileSdk 37` and let the SDK manager reso
 
 ### Native 7-Zip engine
 
-`tools/build-7zip-android.ps1` cross-compiles the official **7-Zip 25.01** console (`7zz`) into
+`tools/build-7zip-android.ps1` cross-compiles the official **7-Zip 26.06** console (`7zz`) into
 `app/src/main/jniLibs/arm64-v8a/libp7zbin.so`:
 
 ```powershell
@@ -131,7 +131,7 @@ exceptions, privilege probes, every shell command and its exit code.
 
 | Component | License |
 |---|---|
-| 7-Zip (bundled as `libp7zbin.so`, built from upstream 25.01) | LGPL-2.1 + unRAR restriction |
+| 7-Zip (bundled as `libp7zbin.so`, built from upstream 26.06) | LGPL-2.1 + unRAR restriction |
 | unRAR | RARLAB unRAR license |
 | Apache Commons Compress | Apache-2.0 |
 | zip4j | Apache-2.0 |

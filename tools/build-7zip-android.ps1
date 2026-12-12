@@ -87,6 +87,20 @@ $abiMap = @{
 $abiInfo = $abiMap[$Abi]
 $target  = '{0}{1}' -f $abiInfo.Triple, $ApiLevel
 
+# Resolve the NDK: accept either a versioned ndk dir or the ndk/ parent,
+# in which case the highest installed version is used.
+if (-not (Test-Path (Join-Path $Ndk 'toolchains'))) {
+  if ((Test-Path $Ndk) -and (Get-ChildItem $Ndk -Directory -ErrorAction SilentlyContinue)) {
+    $candidates = Get-ChildItem $Ndk -Directory | Where-Object {
+      Test-Path (Join-Path $_.FullName 'toolchains') } | Sort-Object {
+      try { [version](($_.Name -split '-')[0]) } catch { [version]'0.0' } }
+    if ($candidates) {
+      $Ndk = $candidates[-1].FullName
+      Write-Host "   ndk    : $Ndk"
+    }
+  }
+}
+
 $toolBin  = Join-Path $Ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin'
 $clang    = Join-Path $toolBin 'clang.exe'
 $clangXX  = Join-Path $toolBin 'clang++.exe'

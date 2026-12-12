@@ -140,4 +140,5 @@
     <string name="folder_duotone">Duotone</string>
     <string name="setting_dynamic_color">Dynamic colour (Android 12+)</string>
     <string name="setting_appearance">Appearance</string>
-    <string name="opening_entry">Extracting %1$s…</string></resources>
+    <string name="opening_entry">Extracting %1$s…</string>    <string name="menu_view">View and sort</string>
+</resources>

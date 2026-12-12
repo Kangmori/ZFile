@@ -802,18 +802,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             } else {
                 showRoots();
             }
-        } else if (id == R.id.action_sort) {
-            showSort();
+        } else if (id == R.id.action_view) {
+            showViewSort();
         } else if (id == R.id.action_hidden) {
             Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
             if (currentDir != null) {
                 load(currentDir);
             }
-        } else if (id == R.id.action_grid) {
-            boolean grid = !adapter.isGrid();
-            Prefs.putBool(Prefs.KEY_GRID, grid);
-            adapter.setGrid(grid);
-            applyLayoutManager();
+
         } else if (id == R.id.action_search) {
             promptSearch();
         } else if (id == R.id.action_jump) {
@@ -868,26 +864,50 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
-    private void showSort() {
-        String[] opts = {
-                getString(R.string.menu_sort_name),
-                getString(R.string.menu_sort_size),
-                getString(R.string.menu_sort_date),
+    /** ZArchiver-style combined "view and sort" sheet behind the toolbar icon. */
+    private void showViewSort() {
+        final boolean grid = adapter.isGrid();
+        final int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
+        final boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
+        final String on = "\u2713  ";
+        final String off = "      ";
+        String[] items = {
+                (grid ? off : on) + getString(R.string.menu_list),
+                (grid ? on : off) + getString(R.string.menu_grid),
+                (sort == 0 ? on : off) + getString(R.string.menu_sort_name),
+                (sort == 1 ? on : off) + getString(R.string.menu_sort_size),
+                (sort == 2 ? on : off) + getString(R.string.menu_sort_date),
+                (desc ? on : off) + getString(R.string.menu_sort_desc),
+                (desc ? off : on) + getString(R.string.menu_sort_asc),
         };
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.menu_sort)
-                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_SORT, 0), (d, w) -> {
-                    Prefs.putInt(Prefs.KEY_SORT, w);
-                    d.dismiss();
-                    if (currentDir != null) {
-                        load(currentDir);
-                    }
-                })
-                .setNeutralButton(Prefs.getBool(Prefs.KEY_SORT_DESC, false)
-                        ? R.string.menu_sort_asc : R.string.menu_sort_desc, (d, w) -> {
-                    Prefs.putBool(Prefs.KEY_SORT_DESC, !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
-                    if (currentDir != null) {
-                        load(currentDir);
+                .setTitle(R.string.menu_view)
+                .setItems(items, (d, w) -> {
+                    switch (w) {
+                        case 0:
+                        case 1:
+                            boolean g = (w == 1);
+                            Prefs.putBool(Prefs.KEY_GRID, g);
+                            adapter.setGrid(g);
+                            applyLayoutManager();
+                            break;
+                        case 2:
+                        case 3:
+                        case 4:
+                            Prefs.putInt(Prefs.KEY_SORT, w - 2);
+                            if (currentDir != null) {
+                                load(currentDir);
+                            }
+                            break;
+                        case 5:
+                        case 6:
+                            Prefs.putBool(Prefs.KEY_SORT_DESC, w == 5);
+                            if (currentDir != null) {
+                                load(currentDir);
+                            }
+                            break;
+                        default:
+                            break;
                     }
                 })
                 .show();

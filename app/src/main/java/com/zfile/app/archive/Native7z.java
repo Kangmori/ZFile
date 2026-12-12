@@ -127,7 +127,7 @@ public final class Native7z {
 
     private static String versionCache;
 
-    /** e.g. "7-Zip (z) 25.01 (arm64) : Copyright (c) 1999-2025 Igor Pavlov" */
+    /** e.g. "7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov" */
     public static synchronized String version() {
         if (versionCache != null) {
             return versionCache;
