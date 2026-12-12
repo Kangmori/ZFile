@@ -315,6 +315,10 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         return ext;
     }
 
+    public static int colorForExt(String ext) {
+        return colorFor(ext);
+    }
+
     private static int colorFor(String ext) {
         switch (ext) {
             case "ZIP":

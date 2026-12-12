@@ -258,4 +258,8 @@
     <string name="reset_defaults">恢复默认设置</string>
     <string name="reset_done">已恢复默认设置</string>
     <string name="reset_confirm">把所有设置项恢复为默认值？文件和索引不受影响。</string>
+    <string name="open_in_editor">用本程序打开</string>
+    <string name="open_other_app">其他应用…</string>
+    <string name="clip_expand">展开查看</string>
+    <string name="clip_remove">移除</string>
 </resources>

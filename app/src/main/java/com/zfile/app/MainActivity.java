@@ -988,21 +988,93 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
             return;
         }
-        if (!item.dir && TextEditor.isText(item.name) && TextEditor.open(this, item.path, item.name)) {
+        Intent view = viewIntent(item.path, item.name);
+        if (view == null) {
+            toast(getString(R.string.toast_failed, item.name));
             return;
         }
+        // the system default handler always wins; our own viewer is only a fallback
+        if (getPackageManager().resolveActivity(view,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) != null) {
+            launchSmall(view);
+            return;
+        }
+        showOpenWith(item, view);
+    }
+
+    /** ACTION_VIEW intent for a path, or null when the file cannot be shared. */
+    private Intent viewIntent(String path, String name) {
         try {
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider",
-                    new File(item.path));
-            Intent i = new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "*/*")
+                    new File(path));
+            String mime = mimeOf(name);
+            return new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, mime)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, getString(R.string.menu_open_with)));
         } catch (Throwable t) {
-            toast(getString(R.string.toast_failed, String.valueOf(t)));
+            return null;
         }
     }
 
+    private static String mimeOf(String name) {
+        String lower = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        if (dot >= 0 && dot + 1 < lower.length()) {
+            String mime = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(lower.substring(dot + 1));
+            if (mime != null) {
+                return mime;
+            }
+        }
+        return "*/*";
+    }
+
+    /**
+     * Opens the viewer in a freeform (floating) window when the platform honours it, and
+     * silently falls back to a normal launch when it does not. The windowing-mode setter
+     * is hidden from the SDK, so it goes through reflection.
+     */
+    private void launchSmall(Intent intent) {
+        android.os.Bundle options = null;
+        try {
+            android.app.ActivityOptions opts = android.app.ActivityOptions.makeBasic();
+            java.lang.reflect.Method m = android.app.ActivityOptions.class
+                    .getMethod("setLaunchWindowingMode", int.class);
+            m.invoke(opts, 5);                  // WINDOWING_MODE_FREEFORM
+            options = opts.toBundle();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (options != null) {
+                startActivity(intent, options);
+            } else {
+                startActivity(intent);
+            }
+        } catch (Throwable t) {
+            try {
+                startActivity(intent);
+            } catch (Throwable t2) {
+                toast(getString(R.string.toast_failed, String.valueOf(t2)));
+            }
+        }
+    }
+    /** Only shown when nothing on the device claims the type. */
+    private void showOpenWith(final FileItem item, final Intent view) {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        if (!item.dir && TextEditor.isText(item.name)) {
+            labels.add(getString(R.string.open_in_editor));
+            actions.add(() -> TextEditor.open(this, item.path, item.name));
+        }
+        labels.add(getString(R.string.open_other_app));
+        actions.add(() -> startActivity(Intent.createChooser(view,
+                getString(R.string.menu_open_with))));
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(item.name)
+                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
+                .show();
+    }
     // ---------------------------------------------------------------- menu
 
     private boolean onMenu(MenuItem mi) {
@@ -1071,33 +1143,191 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         askCompress(targets);
     }
 
+    /**
+     * Clipboard panel: one row per pending item, with a type badge, a remove cross, and —
+     * for folders — an inline expander. Tapping a file opens it the normal way.
+     */
     private void showClipboard() {
         if (clip.isEmpty()) {
             toast(getString(R.string.clipboard_empty));
             return;
         }
-        final List<String> items = new ArrayList<>(clip);
-        String[] labels = new String[items.size()];
-        for (int i = 0; i < items.size(); i++) {
-            labels[i] = new File(items.get(i)).getName();
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(4), dp(8), dp(4), dp(8));
+
+        for (String path : new ArrayList<>(clip)) {
+            addClipRow(list, path, 0);
         }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.clipboard_title)
-                .setItems(labels, (d, w) -> {
-                    clip.remove(items.get(w));
-                    updateFab();
-                    if (!clip.isEmpty()) {
-                        showClipboard();
-                    }
-                })
-                .setNeutralButton(R.string.clipboard_clear, (d, w) -> {
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(list);
+
+        final androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.clipboard_title) + " (" + clip.size() + ")")
+                .setView(scroll)
+                .setNeutralButton(R.string.clipboard_clear, null)
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        dlg.setOnShowListener(d -> dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener(v -> {
                     clip.clear();
                     clipCut = false;
                     updateFab();
-                })
-                .show();
+                    dlg.dismiss();
+                }));
+        dlg.show();
     }
 
+    private void addClipRow(LinearLayout parent, final String path, int depth) {
+        final File file = new File(path);
+        boolean dir = file.isDirectory();
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12 + depth * 16), dp(8), dp(8), dp(8));
+
+        // type badge: extension for files, a folder glyph for directories
+        TextView badge = new TextView(this);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        badge.setGravity(android.view.Gravity.CENTER);
+        badge.setTextColor(0xFFFFFFFF);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(4));
+        if (dir) {
+            bg.setColor(0xFF0F6E6E);
+            badge.setText("DIR");
+        } else {
+            String ext = extensionOfName(file.getName());
+            bg.setColor(FileAdapter.colorForExt(ext));
+            badge.setText(ext);
+        }
+        badge.setBackground(bg);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(34), dp(20));
+        blp.rightMargin = dp(10);
+        row.addView(badge, blp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(file.getName().isEmpty() ? path : file.getName());
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        name.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
+        texts.addView(name);
+
+        TextView sub = new TextView(this);
+        sub.setText(dir ? path : path + "  ·  "
+                + android.text.format.Formatter.formatShortFileSize(this, file.length()));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        sub.setMaxLines(1);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        sub.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        texts.addView(sub);
+
+        row.addView(texts);
+
+        if (dir) {
+            TextView expand = new TextView(this);
+            expand.setText("▸");
+            expand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            expand.setPadding(dp(10), dp(4), dp(10), dp(4));
+            expand.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                    com.google.android.material.R.attr.colorPrimary, 0xFF7C4DFF));
+            expand.setOnClickListener(v -> {
+                if (Boolean.TRUE.equals(expand.getTag())) {
+                    return;
+                }
+                expand.setTag(Boolean.TRUE);
+                expand.setText("▾");
+                loadClipChildren(parent, row, path, depth + 1);
+            });
+            row.addView(expand);
+        }
+
+        TextView remove = new TextView(this);
+        remove.setText("✕");
+        remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        remove.setPadding(dp(10), dp(4), dp(12), dp(4));
+        remove.setTextColor(0xFFB00020);
+        remove.setOnClickListener(v -> {
+            clip.remove(path);
+            updateFab();
+            android.view.ViewGroup p = (android.view.ViewGroup) row.getParent();
+            if (p != null) {
+                p.removeView(row);
+                if (clip.isEmpty()) {
+                    toast(getString(R.string.clipboard_cleared));
+                }
+            }
+        });
+        row.addView(remove);
+
+        row.setOnClickListener(v -> {
+            if (dir) {
+                return;
+            }
+            openWith(new FileItem(file));
+        });
+
+        parent.addView(row);
+    }
+
+    /** Loads one level of a clipboard folder underneath its row. */
+    private void loadClipChildren(final LinearLayout parent, final LinearLayout row,
+                                  final String path, final int depth) {
+        final int index = parent.indexOfChild(row);
+        Privilege.pool().execute(() -> {
+            List<FileItem> kids = Fs.list(new File(path), false);
+            runOnUiThread(() -> {
+                int insertAt = index + 1;
+                if (kids.isEmpty()) {
+                    TextView none = new TextView(this);
+                    none.setText(R.string.empty_dir);
+                    none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    none.setPadding(dp(28 + depth * 16), dp(6), dp(12), dp(6));
+                    none.setTextColor(com.google.android.material.color.MaterialColors.getColor(
+                            this, com.google.android.material.R.attr.colorOnSurfaceVariant,
+                            0xFF888888));
+                    parent.addView(none, insertAt);
+                    return;
+                }
+                int count = 0;
+                for (FileItem kid : kids) {
+                    if (count++ >= 200) {
+                        break;
+                    }
+                    addClipRowAt(parent, kid.path, depth, insertAt++);
+                }
+            });
+        });
+    }
+
+    private void addClipRowAt(LinearLayout parent, String path, int depth, int index) {
+        int before = parent.getChildCount();
+        addClipRow(parent, path, depth);
+        if (parent.getChildCount() > before) {
+            android.view.View child = parent.getChildAt(parent.getChildCount() - 1);
+            parent.removeViewAt(parent.getChildCount() - 1);
+            parent.addView(child, Math.min(index, parent.getChildCount()));
+        }
+    }
+
+    private static String extensionOfName(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) {
+            return "?";
+        }
+        String ext = name.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);
+        return ext.length() > 4 ? ext.substring(0, 4) : ext;
+    }
     /** Swaps the FAB between "new" and "pending clipboard", with a pulse for the latter. */
     private void updateFab() {
         if (fab == null) {

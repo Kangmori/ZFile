@@ -258,4 +258,8 @@
     <string name="reset_defaults">Reset all settings</string>
     <string name="reset_done">Settings restored to defaults</string>
     <string name="reset_confirm">Restore every setting to its default value? Files and the index are untouched.</string>
+    <string name="open_in_editor">Open with ZFile editor</string>
+    <string name="open_other_app">Other apps…</string>
+    <string name="clip_expand">Show contents</string>
+    <string name="clip_remove">Remove</string>
 </resources>
