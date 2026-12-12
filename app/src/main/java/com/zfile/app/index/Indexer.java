@@ -14,19 +14,25 @@ import com.zfile.app.shell.Shell;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Builds {@link FileIndex}.
+ * Builds and refreshes {@link FileIndex}.
  *
- * <p>Work is split into directory chunks so no single {@code find} result has to be held
- * in memory at once: on a large phone the whole tree easily exceeds tens of megabytes of
- * text. Each chunk is parsed, inserted and thrown away.
+ * <p>Two operations, deliberately different:
+ * <ul>
+ *   <li><b>rebuild</b> — empties the table, then walks everything. Fastest to a clean
+ *       state, but the index is unusable while it runs.</li>
+ *   <li><b>rescan</b> — walks everything and upserts, keeping the previous rows readable
+ *       the whole time; rows that were not seen during the walk carry an older generation
+ *       and are deleted at the end. Same walk cost, no downtime, and it removes files that
+ *       disappeared while the app was closed.</li>
+ * </ul>
  *
- * <p>Everything runs on one background thread at low priority, commits every 2000 rows,
- * and stops the moment the caller cancels — the app must never be the reason the device
- * feels slow.
+ * <p>Work is split per directory so no single {@code find} result is held in memory.
  */
 public final class Indexer {
 
@@ -36,22 +42,44 @@ public final class Indexer {
         void onDone(int dirs, int files, boolean cancelled);
     }
 
+    public enum Mode {REBUILD, RESCAN}
+
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
     private static final int ROWS_PER_COMMIT = 2000;
     private static final int MAX_ROWS = 1_500_000;
 
     private static volatile FileIndex LAST;
+    private static volatile int lastDirs;
+    private static volatile int lastFiles;
 
     private Indexer() {
     }
 
-    /** True when a build is running right now. */
     public static boolean isRunning() {
         return RUNNING.get();
     }
 
+    public static int runningDirs() {
+        return lastDirs;
+    }
+
+    public static int runningFiles() {
+        return lastFiles;
+    }
+
+    /** Epoch millis of the last completed build, or 0. */
     public static long indexedAt() {
         return Prefs.getInt(Prefs.KEY_INDEX_AT, 0) * 1000L;
+    }
+
+    /** Milliseconds since the last finished build, or 0 when there is none. */
+    public static long ageMillis() {
+        long at = Prefs.getInt(Prefs.KEY_INDEX_AT, 0) * 1000L;
+        return at == 0 ? 0 : System.currentTimeMillis() - at;
+    }
+
+    public static boolean isComplete() {
+        return Prefs.getInt(Prefs.KEY_INDEX_AT, 0) > 0 && index().count() > 0;
     }
 
     static FileIndex index() {
@@ -59,55 +87,71 @@ public final class Indexer {
         return i != null ? i : FileIndex.get();
     }
 
-    /**
-     * Kick off a first build when there is nothing indexed yet. Quiet: no UI, and it
-     * gives up silently if something else already started.
-     */
+    // ------------------------------------------------------------------ build
+
+    public static void rebuild(AtomicBoolean cancel, Progress cb) {
+        start(Mode.REBUILD, cancel, cb);
+    }
+
+    public static void rescan(AtomicBoolean cancel, Progress cb) {
+        start(Mode.RESCAN, cancel, cb);
+    }
+
+    /** Builds only when the device has never been indexed; never touches a good index. */
     public static void maybeAutoBuild() {
         try {
-            boolean complete = indexedAt() > 0 && FileIndex.get().count() > 0;
-            if (RUNNING.get() || complete) {
+            if (RUNNING.get() || Prefs.getInt(Prefs.KEY_INDEX_AT, 0) > 0) {
                 return;
+            }
+            if (FileIndex.get().count() > 0) {
+                return;                       // half-finished: leave it, the UI flags it
             }
             if (!Prefs.getBool(Prefs.KEY_INDEX_AUTO, true)) {
                 return;
             }
-            build(null, null);
+            start(Mode.REBUILD, null, null);
         } catch (Throwable t) {
             App.diag("index auto build skipped: " + t);
         }
     }
 
-    // ------------------------------------------------------------------ build
-
-    public static void build(final AtomicBoolean cancel, final Progress cb) {
+    private static void start(final Mode mode, final AtomicBoolean cancel, final Progress cb) {
         if (!RUNNING.compareAndSet(false, true)) {
             return;
         }
         new Thread(() -> {
-            // stay out of the way: background priority keeps the UI and the rest of
-            // the device responsive while the tree is walked
             android.os.Process.setThreadPriority(
                     android.os.Process.THREAD_PRIORITY_BACKGROUND);
             final int[] tally = new int[]{0, 0};
             boolean cancelled = false;
-            long started = System.currentTimeMillis();
+            long startedAt = System.currentTimeMillis();
+            long gen = startedAt;
             try {
                 LAST = FileIndex.get();
-                Prefs.putInt(Prefs.KEY_INDEX_AT, 0);   // in-flight: not complete
-                LAST.clear();
+                if (mode == Mode.REBUILD) {
+                    Prefs.putInt(Prefs.KEY_INDEX_AT, 0);
+                    LAST.clear();
+                }
                 boolean all = Prefs.getBool(Prefs.KEY_INDEX_ALL, true);
-                App.diag("index: start, mode=" + (all ? "all" : "common")
+                App.diag("index: " + mode + " start, mode=" + (all ? "all" : "common")
                         + " privileged=" + Privilege.isAvailable());
-                cancelled = run(cancel, tally, cb, all);
+                cancelled = run(cancel, tally, cb, all, gen);
+                if (!cancelled) {
+                    int removed = index().sweep(index().getWritableDatabase(), gen);
+                    App.diag("index: swept " + removed + " stale rows");
+                }
             } catch (Throwable t) {
                 App.diag("index build failed: " + t);
+                cancelled = true;
             } finally {
                 RUNNING.set(false);
-                if (!cancelled && tally[0] + tally[1] > 0) {
-                    Prefs.putInt(Prefs.KEY_INDEX_AT, (int) (System.currentTimeMillis() / 1000L));
+                lastDirs = tally[0];
+                lastFiles = tally[1];
+                if (!cancelled) {
+                    Prefs.putInt(Prefs.KEY_INDEX_AT,
+                            (int) (System.currentTimeMillis() / 1000L));
                 }
-                long secs = (System.currentTimeMillis() - started) / 1000L;
+                long secs = (System.currentTimeMillis() - startedAt) / 1000L;
                 App.diag("index: done dirs=" + tally[0] + " files=" + tally[1]
                         + " cancelled=" + cancelled + " secs=" + secs
                         + " rows=" + index().count()
@@ -124,26 +168,22 @@ public final class Indexer {
         }, "zfile-index").start();
     }
 
-    private static boolean run(AtomicBoolean cancel, int[] tally, Progress cb, boolean all) {
-        if (Privilege.isAvailable() && findByShell(cancel, tally, cb, all)) {
+    private static boolean run(AtomicBoolean cancel, int[] tally, Progress cb,
+                               boolean all, long gen) {
+        if (Privilege.isAvailable() && findByShell(cancel, tally, cb, all, gen)) {
             return cancel != null && cancel.get();
         }
-        return walkByJava(cancel, tally, cb, all);
+        return walkByJava(cancel, tally, cb, all, gen);
     }
 
     // ------------------------------------------------------------------ shell
 
-    /**
-     * Chunk roots: first level of every storage root, and for {@code Android} one chunk per
-     * package under {@code data} and {@code obb}, so each {@code find} stays small.
-     */
     static List<String> chunks() {
-        List<String> out = new ArrayList<>();
+        Set<String> out = new LinkedHashSet<>();
         for (File root : roots()) {
             File[] kids = root.listFiles();
             if (kids == null) {
-                List<String> viaShell = listByShell(root.getAbsolutePath());
-                for (String k : viaShell) {
+                for (String k : listByShell(root.getAbsolutePath())) {
                     addChunk(out, new File(k));
                 }
                 continue;
@@ -152,26 +192,21 @@ public final class Indexer {
                 addChunk(out, k);
             }
         }
-        return out;
+        return new ArrayList<>(out);
     }
 
-    private static void addChunk(List<String> out, File f) {
-        if (!f.isDirectory() && !f.exists()) {
-            return;
-        }
+    private static void addChunk(Set<String> out, File f) {
         if ("Android".equals(f.getName())) {
             for (String sub : new String[]{"data", "obb", "media"}) {
                 File s = new File(f, sub);
                 List<String> pkgs = listByShell(s.getAbsolutePath());
                 if (pkgs.isEmpty()) {
                     out.add(s.getAbsolutePath());
-                    continue;
-                }
-                for (String pkg : pkgs) {
-                    out.add(pkg);
+                } else {
+                    out.addAll(pkgs);
                 }
             }
-            return;                       // package chunks already cover it
+            return;
         }
         out.add(f.getAbsolutePath());
     }
@@ -184,15 +219,15 @@ public final class Indexer {
         }
         for (String line : r.output.split("\n")) {
             String n = line.trim();
-            if (n.isEmpty()) {
-                continue;
+            if (!n.isEmpty()) {
+                out.add(dir + "/" + n);
             }
-            out.add(dir + "/" + n);
         }
         return out;
     }
 
-    private static boolean findByShell(AtomicBoolean cancel, int[] tally, Progress cb, boolean all) {
+    private static boolean findByShell(AtomicBoolean cancel, int[] tally, Progress cb,
+                                       boolean all, long gen) {
         SQLiteDatabase db = index().getWritableDatabase();
         int sinceFlush = 0;
         long lastReport = 0;
@@ -203,7 +238,6 @@ public final class Indexer {
                     return true;
                 }
                 if (tally[0] + tally[1] > MAX_ROWS) {
-                    App.diag("index: row cap reached");
                     break;
                 }
                 String q = Shell.quote(chunk);
@@ -214,12 +248,12 @@ public final class Indexer {
                     continue;
                 }
                 String[] lines = r.output.split("\n");
-                r = null;                       // release the raw text as soon as possible
+                r = null;
                 for (String line : lines) {
                     if (cancel != null && cancel.get()) {
                         return true;
                     }
-                    if (ingest(db, line, tally, all)) {
+                    if (ingest(db, line, tally, all, gen)) {
                         sinceFlush++;
                     }
                     if (sinceFlush >= ROWS_PER_COMMIT) {
@@ -260,6 +294,8 @@ public final class Indexer {
     }
 
     private static void report(Progress cb, int[] tally) {
+        lastDirs = tally[0];
+        lastFiles = tally[1];
         if (cb == null) {
             return;
         }
@@ -268,8 +304,8 @@ public final class Indexer {
         new Handler(Looper.getMainLooper()).post(() -> cb.onProgress(d, f));
     }
 
-    /** @return true when a row was written */
-    private static boolean ingest(SQLiteDatabase db, String line, int[] tally, boolean all) {
+    private static boolean ingest(SQLiteDatabase db, String line, int[] tally,
+                                  boolean all, long gen) {
         int b1 = line.indexOf('|');
         if (b1 < 0) {
             return false;
@@ -302,7 +338,7 @@ public final class Indexer {
             mtime = (long) (Double.parseDouble(line.substring(b2 + 1, b3)) * 1000d);
         } catch (Throwable ignored) {
         }
-        index().put(db, path, name, dir, size, mtime);
+        index().put(db, path, name, dir, size, mtime, gen);
         if (dir) {
             tally[0]++;
         } else {
@@ -313,7 +349,8 @@ public final class Indexer {
 
     // ------------------------------------------------------------------- java
 
-    private static boolean walkByJava(AtomicBoolean cancel, int[] tally, Progress cb, boolean all) {
+    private static boolean walkByJava(AtomicBoolean cancel, int[] tally, Progress cb,
+                                      boolean all, long gen) {
         SQLiteDatabase db = index().getWritableDatabase();
         int sinceFlush = 0;
         ArrayDeque<File> queue = new ArrayDeque<>(roots());
@@ -337,7 +374,7 @@ public final class Indexer {
                     if (!isDir && !all && !CommonExt.interesting(name)) {
                         continue;
                     }
-                    index().put(db, k);
+                    index().put(db, k, gen);
                     if (isDir) {
                         tally[0]++;
                         queue.add(k);
@@ -397,7 +434,6 @@ public final class Indexer {
         return out;
     }
 
-    /** Drop every row and the database file itself. */
     public static void deleteIndex() {
         try {
             FileIndex.get().close();
@@ -412,35 +448,35 @@ public final class Indexer {
         Prefs.putInt(Prefs.KEY_INDEX_AT, 0);
     }
 
-    // ------------------------------------------------------------- incremental
-
     /** Keep a single path in sync after an in-app file operation. */
     public static void updatePath(String path) {
         if (path == null) {
             return;
         }
-        File f = new File(path);
         try {
-            SQLiteDatabase db = index().getWritableDatabase();
+            File f = new File(path);
             if (!f.exists()) {
-                index().remove(path);
+                FileIndex.get().remove(path);
                 return;
             }
-            index().put(db, path, f.getName(), f.isDirectory(), f.length(), f.lastModified());
+            FileIndex.get().put(FileIndex.get().getWritableDatabase(), f, genNow());
         } catch (Throwable t) {
             App.diag("index update failed: " + t);
         }
     }
 
-    /** Remove a tree (and its rows) after a delete. */
     public static void forgetTree(String path) {
         if (path == null) {
             return;
         }
         try {
-            index().removeTree(path);
+            FileIndex.get().removeTree(path);
         } catch (Throwable t) {
             App.diag("index forget failed: " + t);
         }
+    }
+
+    private static long genNow() {
+        return Prefs.getInt(Prefs.KEY_INDEX_AT, 0) * 1000L;
     }
 }

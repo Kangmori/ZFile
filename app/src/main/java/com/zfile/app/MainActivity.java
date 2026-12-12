@@ -133,10 +133,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         App.applySystemBarAppearance(this);
         if (getIntent() != null && getIntent().getBooleanExtra("rebuild_index", false)) {
             com.zfile.app.index.Indexer.deleteIndex();
-            com.zfile.app.index.Indexer.build(null, null);
+            com.zfile.app.index.IndexService.startRebuild(this);
         } else {
-            com.zfile.app.index.Indexer.maybeAutoBuild();
+            com.zfile.app.index.IndexService.startIfEmpty(this);
         }
+        startIndexStrip();
 
         applyInsets();
 
@@ -167,6 +168,47 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
 
+
+    private final android.os.Handler indexHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private final Runnable indexTick = new Runnable() {
+        @Override
+        public void run() {
+            View strip = findViewById(R.id.indexStrip);
+            if (strip == null) {
+                return;
+            }
+            if (com.zfile.app.index.Indexer.isRunning()) {
+                strip.setVisibility(View.VISIBLE);
+                TextView txt = findViewById(R.id.indexStripText);
+                int n = com.zfile.app.index.Indexer.runningDirs()
+                        + com.zfile.app.index.Indexer.runningFiles();
+                txt.setText(getString(R.string.index_strip, String.valueOf(n)));
+                indexHandler.postDelayed(this, 700);
+            } else {
+                strip.setVisibility(View.GONE);
+            }
+        }
+    };
+
+    private void startIndexStrip() {
+        View strip = findViewById(R.id.indexStrip);
+        if (strip == null) {
+            return;
+        }
+        View cancelBtn = findViewById(R.id.indexStripCancel);
+        if (cancelBtn != null) {
+            cancelBtn.setOnClickListener(v -> {
+                startService(new Intent(this,
+                        com.zfile.app.index.IndexService.class)
+                        .setAction(com.zfile.app.index.IndexService.ACTION_CANCEL));
+                indexHandler.postDelayed(indexTick, 400);
+            });
+        }
+        indexHandler.removeCallbacks(indexTick);
+        indexHandler.post(indexTick);
+    }
     private void applyLayoutManager() {
         if (adapter.viewMode() == 2) {
             list.setLayoutManager(new GridLayoutManager(this, 4));

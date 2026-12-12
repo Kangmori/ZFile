@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.zfile.app.index.FileIndex;
+import com.zfile.app.index.IndexService;
 import com.zfile.app.index.Indexer;
 
 import java.io.File;
@@ -151,7 +152,9 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
                 handler.postDelayed(debounce, 200);
             }
         });
-        status.setText(root.getAbsolutePath());
+        status.setText(engine == ENGINE_INDEX
+                ? ageLabel(this) + "  ·  " + root.getAbsolutePath()
+                : root.getAbsolutePath());
     }
 
     private final Runnable debounce = () -> start(input.getText().toString().trim());
@@ -224,7 +227,9 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         empty.setVisibility(View.GONE);
         if (query.isEmpty()) {
             progress.setVisibility(View.GONE);
-            status.setText(root.getAbsolutePath());
+            status.setText(engine == ENGINE_INDEX
+                    ? ageLabel(this) + "  ·  " + root.getAbsolutePath()
+                    : root.getAbsolutePath());
             return;
         }
         String q = query.toLowerCase(Locale.ROOT);
@@ -274,30 +279,21 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     }
 
     private void searchIndex(final String query, final AtomicBoolean mine) {
+        if (Indexer.isRunning()) {
+            progress.setVisibility(View.VISIBLE);
+            status.setText(getString(R.string.index_running_status,
+                    String.valueOf(Indexer.runningDirs() + Indexer.runningFiles())));
+            handler.postDelayed(() -> start(input.getText().toString().trim()), 900);
+            return;
+        }
         final long total = FileIndex.get().count();
-        if (total == 0) {
-            // first run on this device: build the index in place, then search
-            if (Indexer.isRunning()) {
-                status.setText(R.string.index_running);
-                handler.postDelayed(() -> start(input.getText().toString().trim()), 800);
-                return;
+        if (total == 0 || Indexer.indexedAt() == 0) {
+            progress.setVisibility(View.GONE);
+            status.setText(R.string.index_incomplete);
+            if (!Indexer.isRunning()) {
+                IndexService.startRebuild(this);
+                handler.postDelayed(() -> start(input.getText().toString().trim()), 1200);
             }
-            status.setText(R.string.index_building);
-            Indexer.build(null, new Indexer.Progress() {
-                @Override
-                public void onProgress(int dirs, int files) {
-                    if (!mine.get()) {
-                        status.setText(getString(R.string.index_progress,
-                                String.valueOf(files), String.valueOf(dirs)));
-                    }
-                }
-
-                @Override
-                public void onDone(int dirs, int files, boolean cancelled) {
-                    progress.setVisibility(View.GONE);
-                    start(input.getText().toString().trim());
-                }
-            });
             return;
         }
         new Thread(() -> {
@@ -317,6 +313,25 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         }, "zfile-search-index").start();
     }
 
+    /** Human readable index age, e.g. "索引更新于 3 小时前". */
+    public static String ageLabel(android.content.Context ctx) {
+        long ms = Indexer.ageMillis();
+        if (ms <= 0) {
+            return ctx.getString(R.string.index_not_built);
+        }
+        long min = ms / 60000L;
+        if (min < 2) {
+            return ctx.getString(R.string.index_age_now);
+        }
+        if (min < 90) {
+            return ctx.getString(R.string.index_age_min, (int) min);
+        }
+        long hours = min / 60L;
+        if (hours < 36) {
+            return ctx.getString(R.string.index_age_hour, (int) hours);
+        }
+        return ctx.getString(R.string.index_age_day, (int) (hours / 24L));
+    }
     private void searchMediaStore(final String query, final AtomicBoolean mine) {
         new Thread(() -> {
             List<FileItem> out = new ArrayList<>();
@@ -408,7 +423,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             if (done) {
                 progress.setVisibility(View.GONE);
                 empty.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
-                status.setText(getString(R.string.search_done, found, scanned, engineLabel()));
+                String suffix = engineLabel();
+                if (engine == ENGINE_INDEX) {
+                    suffix = suffix + " · " + ageLabel(this);
+                }
+                status.setText(getString(R.string.search_done, found, scanned, suffix));
             } else {
                 status.setText(getString(R.string.searching_count, found, scanned));
             }

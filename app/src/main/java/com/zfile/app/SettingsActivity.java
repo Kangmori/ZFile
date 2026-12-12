@@ -108,6 +108,7 @@ public class SettingsActivity extends AppCompatActivity {
                 });
         addSection(R.string.setting_index);
         addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
+        addRow(getString(R.string.index_rescan), indexAge(), v -> rescanIndex());
         addRow(getString(R.string.setting_index_delete), "", v -> askDeleteIndex());
         addRow(getString(R.string.setting_index_all),
                 Prefs.getBool(Prefs.KEY_INDEX_ALL, true) ? "ON" : "OFF", v -> {
@@ -272,6 +273,13 @@ public class SettingsActivity extends AppCompatActivity {
         return getString(R.string.index_size, n + " 条", size);
     }
 
+    private String indexAge() {
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            return getString(R.string.index_running);
+        }
+        return com.zfile.app.SearchActivity.ageLabel(this);
+    }
+
     private void askBuildIndex() {
         if (com.zfile.app.index.Indexer.isRunning()) {
             toast(getString(R.string.index_running));
@@ -288,30 +296,15 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void buildIndex() {
-        final androidx.appcompat.app.AlertDialog dlg =
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.index_running)
-                        .setMessage("0")
-                        .setCancelable(false)
-                        .setNegativeButton(R.string.cancel, null)
-                        .show();
-        com.zfile.app.index.Indexer.build(null, new com.zfile.app.index.Indexer.Progress() {
-            @Override
-            public void onProgress(int dirs, int files) {
-                if (!isFinishing() && dlg.isShowing()) {
-                    dlg.setMessage(getString(R.string.index_progress, files, dirs));
-                }
-            }
+        com.zfile.app.index.IndexService.startRebuild(this);
+        toast(getString(R.string.index_running));
+        build();
+    }
 
-            @Override
-            public void onDone(int dirs, int files, boolean cancelled) {
-                if (!isFinishing() && dlg.isShowing()) {
-                    dlg.dismiss();
-                }
-                toast(getString(R.string.index_built, String.valueOf(files)));
-                build();
-            }
-        });
+    private void rescanIndex() {
+        com.zfile.app.index.IndexService.startRescan(this);
+        toast(getString(R.string.index_running));
+        build();
     }
     private String folderStyleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0)) {

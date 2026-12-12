@@ -199,4 +199,18 @@
     <string name="setting_index_auto">Build index on launch</string>
     <string name="index_rebuild_hint">Index keeps itself up to date for common folders; rebuild after bulk changes.</string>
     <string name="index_incomplete">Incomplete — build again</string>
+    <string name="index_strip">Building index… %1$s items</string>
+    <string name="index_strip_rescan">Refreshing index… %1$s items</string>
+    <string name="index_notif_channel">Indexing</string>
+    <string name="index_notif_title">Building the file index</string>
+    <string name="index_notif_title_rescan">Refreshing the file index</string>
+    <string name="index_notif_text">%1$s items scanned</string>
+    <string name="index_notif_done">Index ready · %1$s items</string>
+    <string name="index_age_now">Index updated just now</string>
+    <string name="index_age_min">Index updated %1$d min ago</string>
+    <string name="index_age_hour">Index updated %1$d h ago</string>
+    <string name="index_age_day">Index updated %1$d d ago</string>
+    <string name="index_stale">Index is %1$d days old · tap to refresh</string>
+    <string name="index_running_status">Indexing… %1$s items</string>
+    <string name="index_rescan">Refresh (keep old rows until done)</string>
 </resources>
