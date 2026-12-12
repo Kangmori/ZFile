@@ -213,4 +213,11 @@
     <string name="index_stale">Index is %1$d days old · tap to refresh</string>
     <string name="index_running_status">Indexing… %1$s items</string>
     <string name="index_rescan">Refresh (keep old rows until done)</string>
+    <string name="menu_index">Index</string>
+    <string name="on">ON</string>
+    <string name="off">OFF</string>
+    <string name="index_scope">Scope: %1$s</string>
+    <string name="index_scope_all">every file</string>
+    <string name="index_scope_common">common file types</string>
+    <string name="menu_index_desc">Index state and maintenance</string>
 </resources>

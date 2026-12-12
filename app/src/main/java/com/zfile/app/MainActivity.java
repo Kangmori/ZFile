@@ -904,6 +904,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             showBookmarks();
         } else if (id == R.id.action_privilege) {
             showPrivilege();
+        } else if (id == R.id.action_index) {
+            startActivity(new Intent(this, com.zfile.app.index.IndexActivity.class));
         } else if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else if (id == R.id.action_about) {

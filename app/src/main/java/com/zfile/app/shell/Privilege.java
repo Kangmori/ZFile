@@ -126,9 +126,10 @@ public final class Privilege {
             return null;
         }
         Shell.Result r = s.exec(command);
+        String flat = r == null ? "" : r.output.replaceAll("[\\r\\n]+", " | ");
         String brief = r == null ? "null"
-                : "code=" + r.code + " out=" + (r.output.length() > 200
-                ? r.output.substring(0, 200) + "\u2026" : r.output);
+                : "code=" + r.code + " out="
+                + (flat.length() > 200 ? flat.substring(0, 200) + "\u2026" : flat);
         App.diag("priv[" + s.id() + "] " + (command.length() > 200
                 ? command.substring(0, 200) + "\u2026" : command) + " -> " + brief);
         return r;
