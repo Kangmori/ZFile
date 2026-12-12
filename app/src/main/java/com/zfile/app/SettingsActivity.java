@@ -106,6 +106,8 @@ public class SettingsActivity extends AppCompatActivity {
                     toast(getString(R.string.setting_dynamic_color));
                     recreate();
                 });
+        addSection(R.string.setting_index);
+        addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
         addSection(getString(R.string.all_files_title));
         addRow(getString(R.string.all_files_title),
                 App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
@@ -231,6 +233,56 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    private String indexLabel() {
+        long n = com.zfile.app.index.FileIndex.get().count();
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            return getString(R.string.index_running);
+        }
+        return n == 0 ? getString(R.string.index_not_built)
+                : getString(R.string.index_built, String.valueOf(n));
+    }
+
+    private void askBuildIndex() {
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            toast(getString(R.string.index_running));
+            return;
+        }
+        long n = com.zfile.app.index.FileIndex.get().count();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_index)
+                .setMessage(indexLabel())
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(n == 0 ? R.string.index_build : R.string.index_rebuild,
+                        (d, w) -> buildIndex())
+                .show();
+    }
+
+    private void buildIndex() {
+        final androidx.appcompat.app.AlertDialog dlg =
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.index_running)
+                        .setMessage("0")
+                        .setCancelable(false)
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
+        com.zfile.app.index.Indexer.build(null, new com.zfile.app.index.Indexer.Progress() {
+            @Override
+            public void onProgress(int dirs, int files) {
+                if (!isFinishing() && dlg.isShowing()) {
+                    dlg.setMessage(getString(R.string.index_progress, files, dirs));
+                }
+            }
+
+            @Override
+            public void onDone(int dirs, int files, boolean cancelled) {
+                if (!isFinishing() && dlg.isShowing()) {
+                    dlg.dismiss();
+                }
+                toast(getString(R.string.index_built, String.valueOf(files)));
+                build();
+            }
+        });
+    }
     private String folderStyleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0)) {
             case 1:

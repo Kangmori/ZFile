@@ -11,11 +11,9 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -32,6 +30,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.zfile.app.index.FileIndex;
+import com.zfile.app.index.Indexer;
 
 import java.io.File;
 import java.util.ArrayDeque;
@@ -43,21 +43,25 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Dedicated search screen.
+ * Dedicated search screen with three engines:
  *
- * <p>Results stream in while the walk runs; leaving the screen (or clearing the query)
- * cancels the walk immediately — the worker only touches the tree while its token is
- * still the current one.
+ * <ol>
+ *   <li><b>local index</b> — our own SQLite table, built once by {@link Indexer}; closest
+ *       thing to an "everything" search and covers hidden/non-media paths</li>
+ *   <li><b>MediaStore</b> — the platform's own index; instant, maintained by the system</li>
+ *   <li><b>filesystem walk</b> — always correct, no setup, slowest</li>
+ * </ol>
  *
- * <p>Two engines:
- * <ul>
- *   <li>filesystem walk — accurate, covers everything including hidden folders</li>
- *   <li>MediaStore index — instant, uses the index the platform already maintains</li>
- * </ul>
+ * Results stream in and any in-flight work is cancelled the moment the query changes or
+ * the screen is left.
  */
 public class SearchActivity extends AppCompatActivity implements FileAdapter.Listener {
 
     public static final String EXTRA_ROOT = "root";
+
+    private static final int ENGINE_INDEX = 0;
+    private static final int ENGINE_MEDIASTORE = 1;
+    private static final int ENGINE_WALK = 2;
 
     private static final int F_FOLDER = 0;
     private static final int F_APK = 1;
@@ -75,7 +79,6 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             ".pptx", ".txt", ".md", ".epub", ".csv", ".json", ".xml", ".log"};
 
     private EditText input;
-    private RecyclerView list;
     private FileAdapter adapter;
     private LinearProgressIndicator progress;
     private TextView status;
@@ -84,7 +87,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
     private File root;
     private final Set<Integer> filters = new HashSet<>();
-    private boolean fastMode = true;
+    private int engine = ENGINE_INDEX;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AtomicBoolean token = new AtomicBoolean(true);
@@ -102,8 +105,14 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
                 ? new File(start)
                 : Environment.getExternalStorageDirectory();
 
+        if (FileIndex.get().count() == 0) {
+            engine = ENGINE_MEDIASTORE;          // nothing indexed yet
+        } else {
+            engine = Prefs.getInt(Prefs.KEY_SEARCH_ENGINE, ENGINE_INDEX);
+        }
+
         input = findViewById(R.id.input);
-        list = findViewById(R.id.list);
+        RecyclerView list = findViewById(R.id.list);
         progress = findViewById(R.id.progress);
         status = findViewById(R.id.status);
         empty = findViewById(R.id.empty);
@@ -139,10 +148,10 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             @Override
             public void afterTextChanged(Editable s) {
                 handler.removeCallbacks(debounce);
-                handler.postDelayed(debounce, 220);
+                handler.postDelayed(debounce, 200);
             }
         });
-        status.setText(getString(R.string.search_hint));
+        status.setText(root.getAbsolutePath());
     }
 
     private final Runnable debounce = () -> start(input.getText().toString().trim());
@@ -151,18 +160,28 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
     private void buildChips() {
         chips.removeAllViews();
+        addChip(engineLabel(), -1);
         addChip(getString(R.string.chip_folders), F_FOLDER);
         addChip("APK", F_APK);
         addChip(getString(R.string.chip_archives), F_ARCHIVE);
         addChip(getString(R.string.chip_media), F_MEDIA);
         addChip(getString(R.string.chip_docs), F_DOC);
-        addChip(fastMode ? getString(R.string.chip_fast_on) : getString(R.string.chip_fast_off),
-                -1);
+    }
+
+    private String engineLabel() {
+        switch (engine) {
+            case ENGINE_INDEX:
+                return getString(R.string.engine_index);
+            case ENGINE_MEDIASTORE:
+                return getString(R.string.engine_mediastore);
+            default:
+                return getString(R.string.engine_walk);
+        }
     }
 
     private void addChip(String label, final int filter) {
         float d = getResources().getDisplayMetrics().density;
-        boolean active = filter == -1 ? fastMode : filters.contains(filter);
+        boolean active = filter == -1 ? true : filters.contains(filter);
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
@@ -183,7 +202,8 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         tv.setLayoutParams(lp);
         tv.setOnClickListener(v -> {
             if (filter == -1) {
-                fastMode = !fastMode;
+                engine = (engine + 1) % 3;
+                Prefs.putInt(Prefs.KEY_SEARCH_ENGINE, engine);
             } else if (!filters.remove(filter)) {
                 filters.add(filter);
             }
@@ -196,7 +216,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     // ----------------------------------------------------------------- search
 
     private void start(String query) {
-        token.set(true);                       // stops whatever is running
+        token.set(true);
         final AtomicBoolean mine = new AtomicBoolean(false);
         token = mine;
         found = 0;
@@ -207,19 +227,25 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             status.setText(root.getAbsolutePath());
             return;
         }
+        String q = query.toLowerCase(Locale.ROOT);
         progress.setVisibility(View.VISIBLE);
-        status.setText(getString(R.string.searching, root.getAbsolutePath()));
+        status.setText(getString(R.string.searching, engineLabel()));
 
-        if (fastMode) {
-            searchMediaStore(query.toLowerCase(Locale.ROOT), mine);
-        } else {
-            searchTree(query.toLowerCase(Locale.ROOT), mine);
+        switch (engine) {
+            case ENGINE_INDEX:
+                searchIndex(q, mine);
+                break;
+            case ENGINE_MEDIASTORE:
+                searchMediaStore(q, mine);
+                break;
+            default:
+                searchTree(q, mine);
+                break;
         }
     }
 
-    private boolean allowed(File f) {
-        String n = f.getName().toLowerCase(Locale.ROOT);
-        boolean dir = f.isDirectory();
+    private boolean allowed(String name, boolean dir) {
+        String n = name.toLowerCase(Locale.ROOT);
         if (filters.isEmpty()) {
             return true;
         }
@@ -247,49 +273,50 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         return false;
     }
 
-    private void searchTree(final String query, final AtomicBoolean mine) {
+    private void searchIndex(final String query, final AtomicBoolean mine) {
+        final long total = FileIndex.get().count();
+        if (total == 0) {
+            // first run on this device: build the index in place, then search
+            if (Indexer.isRunning()) {
+                status.setText(R.string.index_running);
+                handler.postDelayed(() -> start(input.getText().toString().trim()), 800);
+                return;
+            }
+            status.setText(R.string.index_building);
+            Indexer.build(null, new Indexer.Progress() {
+                @Override
+                public void onProgress(int dirs, int files) {
+                    if (!mine.get()) {
+                        status.setText(getString(R.string.index_progress,
+                                String.valueOf(files), String.valueOf(dirs)));
+                    }
+                }
+
+                @Override
+                public void onDone(int dirs, int files, boolean cancelled) {
+                    progress.setVisibility(View.GONE);
+                    start(input.getText().toString().trim());
+                }
+            });
+            return;
+        }
         new Thread(() -> {
-            ArrayDeque<File> queue = new ArrayDeque<>();
-            queue.add(root);
-            List<FileItem> batch = new ArrayList<>();
-            long last = SystemClock.uptimeMillis();
-            int scanned = 0;
-            while (!queue.isEmpty() && !mine.get()) {
-                File dir = queue.poll();
-                File[] kids = dir.listFiles();
-                if (kids == null) {
-                    continue;
-                }
-                for (File k : kids) {
-                    if (mine.get()) {
-                        return;
-                    }
-                    scanned++;
-                    String name = k.getName();
-                    if (k.isDirectory()) {
-                        if (!name.startsWith(".")) {
-                            queue.add(k);
-                        }
-                    }
-                    if (name.toLowerCase(Locale.ROOT).contains(query) && allowed(k)) {
-                        batch.add(new FileItem(k));
-                    }
-                    if (batch.size() >= 30 || SystemClock.uptimeMillis() - last > 160) {
-                        if (!mine.get()) {
-                            post(new ArrayList<>(batch), mine, false, scanned);
-                        }
-                        batch.clear();
-                        last = SystemClock.uptimeMillis();
+            List<FileItem> hits = FileIndex.get().search(query, 3000);
+            if (!filters.isEmpty()) {
+                List<FileItem> kept = new ArrayList<>();
+                for (FileItem i : hits) {
+                    if (allowed(i.name, i.dir)) {
+                        kept.add(i);
                     }
                 }
+                hits = kept;
             }
             if (!mine.get()) {
-                post(new ArrayList<>(batch), mine, true, scanned);
+                post(hits, mine, true, (int) total);
             }
-        }, "zfile-search").start();
+        }, "zfile-search-index").start();
     }
 
-    /** Uses the platform's own MediaStore index — this is what makes it feel instant. */
     private void searchMediaStore(final String query, final AtomicBoolean mine) {
         new Thread(() -> {
             List<FileItem> out = new ArrayList<>();
@@ -310,16 +337,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
                             scanned++;
                             String path = c.getString(0);
                             String name = c.getString(1);
-                            long size = c.getLong(2);
-                            long mod = c.getLong(3) * 1000L;
-                            if (path == null || name == null) {
+                            if (path == null || name == null || !allowed(name, false)) {
                                 continue;
                             }
-                            File f = new File(path);
-                            if (!allowed(f)) {
-                                continue;
-                            }
-                            out.add(new FileItem(path, name, false, size, mod, false));
+                            out.add(new FileItem(path, name, false, c.getLong(2),
+                                    c.getLong(3) * 1000L, false));
                         }
                     }
                 }
@@ -332,11 +354,52 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         }, "zfile-search-ms").start();
     }
 
+    private void searchTree(final String query, final AtomicBoolean mine) {
+        new Thread(() -> {
+            ArrayDeque<File> queue = new ArrayDeque<>();
+            queue.add(root);
+            List<FileItem> batch = new ArrayList<>();
+            long last = SystemClock.uptimeMillis();
+            int scanned = 0;
+            while (!queue.isEmpty() && !mine.get()) {
+                File dir = queue.poll();
+                File[] kids = dir.listFiles();
+                if (kids == null) {
+                    continue;
+                }
+                for (File k : kids) {
+                    if (mine.get()) {
+                        return;
+                    }
+                    scanned++;
+                    String name = k.getName();
+                    boolean isDir = k.isDirectory();
+                    if (isDir && !name.startsWith(".")) {
+                        queue.add(k);
+                    }
+                    if (name.toLowerCase(Locale.ROOT).contains(query) && allowed(name, isDir)) {
+                        batch.add(new FileItem(k));
+                    }
+                    if (batch.size() >= 30 || SystemClock.uptimeMillis() - last > 160) {
+                        if (!mine.get()) {
+                            post(new ArrayList<>(batch), mine, false, scanned);
+                        }
+                        batch.clear();
+                        last = SystemClock.uptimeMillis();
+                    }
+                }
+            }
+            if (!mine.get()) {
+                post(new ArrayList<>(batch), mine, true, scanned);
+            }
+        }, "zfile-search").start();
+    }
+
     private void post(final List<FileItem> batch, final AtomicBoolean mine,
                       final boolean done, final int scanned) {
         runOnUiThread(() -> {
             if (mine.get()) {
-                return;                        // superseded
+                return;
             }
             if (!batch.isEmpty()) {
                 found += batch.size();
@@ -345,7 +408,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             if (done) {
                 progress.setVisibility(View.GONE);
                 empty.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
-                status.setText(getString(R.string.search_done, found, scanned));
+                status.setText(getString(R.string.search_done, found, scanned, engineLabel()));
             } else {
                 status.setText(getString(R.string.searching_count, found, scanned));
             }
@@ -363,17 +426,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             finish();
             return;
         }
-        try {
-            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider",
-                    new File(item.path));
-            startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "*/*")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    getString(R.string.menu_open_with)));
-        } catch (Throwable t) {
-            Toast.makeText(this, getString(R.string.toast_failed, String.valueOf(t)),
-                    Toast.LENGTH_SHORT).show();
-        }
+        TextEditor.open(this, item.path, item.name);
     }
 
     @Override
@@ -388,7 +441,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
     @Override
     public void onBackPressed() {
-        token.set(true);                       // stop the walk before leaving
+        token.set(true);
         finish();
     }
 

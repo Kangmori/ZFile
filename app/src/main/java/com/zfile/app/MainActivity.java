@@ -802,6 +802,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void openWith(FileItem item) {
+        if (!item.dir && TextEditor.isText(item.name) && TextEditor.open(this, item.path, item.name)) {
+            return;
+        }
         try {
             Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider",
                     new File(item.path));
