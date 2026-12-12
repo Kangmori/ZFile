@@ -1145,10 +1145,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (base.isEmpty()) {
             base = "archive";
         }
-        File out = new File(currentDir, base + ".zip");
+        final String zipFmt = "7z".equals(Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip"))
+                ? "7z" : "zip";
+        File out = new File(currentDir, base + "." + zipFmt);
         int i = 1;
         while (out.exists()) {
-            out = new File(currentDir, base + " (" + (++i) + ").zip");
+            out = new File(currentDir, base + " (" + (++i) + ")." + zipFmt);
         }
         final List<File> files = new ArrayList<>();
         for (String p : clip) {
