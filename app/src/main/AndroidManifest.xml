@@ -76,6 +76,11 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
+            android:name=".SettingsSectionActivity"
+            android:exported="false"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings"
@@ -117,12 +122,6 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
-        <activity
-            android:name=".index.IndexActivity"
-            android:exported="false"
-            android:label="@string/menu_index"
-            android:parentActivityName=".MainActivity" />
-
         <service
             android:name=".index.IndexService"
             android:exported="false"

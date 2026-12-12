@@ -20,7 +20,6 @@
     <item android:id="@+id/action_recent" android:title="@string/menu_recent" app:showAsAction="never" />
     <item android:id="@+id/action_bookmarks" android:title="@string/menu_bookmarks" app:showAsAction="never" />
     <item android:id="@+id/action_privilege" android:title="@string/menu_privilege" app:showAsAction="never" />
-    <item android:id="@+id/action_index" android:title="@string/menu_index" app:showAsAction="never" />
     <item android:id="@+id/action_settings" android:title="@string/settings" app:showAsAction="never" />
     <item android:id="@+id/action_about" android:title="@string/about" app:showAsAction="never" />
 </menu>
