@@ -34,6 +34,24 @@ public final class FileIndex extends SQLiteOpenHelper {
 
     private static FileIndex instance;
 
+    // UI-facing copies. Reading count()/sizeBytes() from the main thread while a build
+    // is writing would block on the database lock, so the UI only ever reads these.
+    private static volatile long cachedRows = -1;
+    private static volatile long cachedBytes = -1;
+
+    public static long cachedRows() {
+        return cachedRows < 0 ? 0 : cachedRows;
+    }
+
+    public static long cachedBytes() {
+        return cachedBytes < 0 ? 0 : cachedBytes;
+    }
+
+    public static void setCached(long rows, long bytes) {
+        cachedRows = rows;
+        cachedBytes = bytes;
+    }
+
     public static synchronized FileIndex get() {
         if (instance == null) {
             instance = new FileIndex(App.ctx());
@@ -43,6 +61,8 @@ public final class FileIndex extends SQLiteOpenHelper {
 
     private FileIndex(Context c) {
         super(c, DB, null, VERSION);
+        // WAL keeps readers (the UI asks for the row count) off the writer's locks
+        setWriteAheadLoggingEnabled(true);
     }
 
     @Override

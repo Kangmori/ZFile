@@ -2,6 +2,17 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.17.2
+
+Building the index no longer makes the app stutter.
+
+- The index database now uses WAL, and the UI only reads cached counters instead of querying
+  the table, so no screen blocks on the writer.
+- Progress notifications are throttled to one per second.
+- Diagnostic logging writes on its own low-priority thread and drops bursts.
+- Directories are grouped into single shell calls: process spawns drop from ~200 to ~20 and a
+  full rebuild went from 56 s to 47 s.
+- The build yields briefly between batches, and the file watcher stands down while a build runs.
 ## 0.17.1
 
 Bottom bars now ride above the keyboard on every screen (browser strip, search status line,

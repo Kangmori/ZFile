@@ -269,7 +269,8 @@ public class SettingsActivity extends AppCompatActivity {
         if (n == 0 || com.zfile.app.index.Indexer.indexedAt() == 0) {
             return getString(R.string.index_incomplete);
         }
-        String size = android.text.format.Formatter.formatShortFileSize(this, idx.sizeBytes());
+        String size = android.text.format.Formatter.formatShortFileSize(this,
+                com.zfile.app.index.FileIndex.cachedBytes());
         return getString(R.string.index_size, n + " 条", size);
     }
 
@@ -285,7 +286,7 @@ public class SettingsActivity extends AppCompatActivity {
             toast(getString(R.string.index_running));
             return;
         }
-        long n = com.zfile.app.index.FileIndex.get().count();
+        long n = com.zfile.app.index.Indexer.rows();
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.setting_index)
                 .setMessage(indexLabel())

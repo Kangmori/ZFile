@@ -107,7 +107,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
                 ? new File(start)
                 : Environment.getExternalStorageDirectory();
 
-        if (FileIndex.get().count() == 0) {
+        if (Indexer.rows() == 0) {
             engine = ENGINE_MEDIASTORE;          // nothing indexed yet
         } else {
             engine = Prefs.getInt(Prefs.KEY_SEARCH_ENGINE, ENGINE_INDEX);
@@ -294,7 +294,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             handler.postDelayed(() -> start(input.getText().toString().trim()), 900);
             return;
         }
-        final long total = FileIndex.get().count();
+        final long total = Indexer.rows();
         if (total == 0 || Indexer.indexedAt() == 0) {
             progress.setVisibility(View.GONE);
             status.setText(R.string.index_incomplete);

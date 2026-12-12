@@ -46,7 +46,8 @@ public class IndexService extends Service {
     }
 
     public static void startIfEmpty(Context ctx) {
-        if (Indexer.isRunning() || Indexer.isComplete()) {
+        if (Indexer.isRunning() || com.zfile.app.Prefs.getInt(
+                com.zfile.app.Prefs.KEY_INDEX_AT, 0) > 0) {
             return;
         }
         if (com.zfile.app.Prefs.getInt(com.zfile.app.Prefs.KEY_INDEX_AT, 0) > 0) {
@@ -89,8 +90,15 @@ public class IndexService extends Service {
         startForeground(NOTIF_ID, n);
 
         Indexer.Progress cb = new Indexer.Progress() {
+            private long lastNotify;
+
             @Override
             public void onProgress(int dirs, int files) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastNotify < 900) {
+                    return;               // one notification update per second
+                }
+                lastNotify = now;
                 postNotification(notification(rescan ? R.string.index_notif_title_rescan
                                 : R.string.index_notif_title,
                         getString(R.string.index_notif_text,

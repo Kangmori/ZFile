@@ -63,6 +63,11 @@ public final class Indexer {
         return lastDirs;
     }
 
+    /** Rows the UI may show; never touches the database. */
+    public static long rows() {
+        return FileIndex.cachedRows();
+    }
+
     public static int runningFiles() {
         return lastFiles;
     }
@@ -151,6 +156,7 @@ public final class Indexer {
                     Prefs.putInt(Prefs.KEY_INDEX_AT,
                             (int) (System.currentTimeMillis() / 1000L));
                 }
+                FileIndex.setCached(index().count(), index().sizeBytes());
                 long secs = (System.currentTimeMillis() - startedAt) / 1000L;
                 App.diag("index: done dirs=" + tally[0] + " files=" + tally[1]
                         + " cancelled=" + cancelled + " secs=" + secs
@@ -226,6 +232,27 @@ public final class Indexer {
         return out;
     }
 
+    /**
+     * Groups chunks so one shell process covers several directories. Spawning a process
+     * per package folder used to mean ~200 spawns, which is both slow and a CPU spike
+     * right when the device should stay responsive.
+     */
+    private static List<List<String>> chunkGroups() {
+        List<List<String>> groups = new ArrayList<>();
+        List<String> current = new ArrayList<>();
+        for (String chunk : chunks()) {
+            current.add(chunk);
+            if (current.size() >= 12) {
+                groups.add(current);
+                current = new ArrayList<>();
+            }
+        }
+        if (!current.isEmpty()) {
+            groups.add(current);
+        }
+        return groups;
+    }
+
     private static boolean findByShell(AtomicBoolean cancel, int[] tally, Progress cb,
                                        boolean all, long gen) {
         SQLiteDatabase db = index().getWritableDatabase();
@@ -233,17 +260,22 @@ public final class Indexer {
         long lastReport = 0;
         db.beginTransaction();
         try {
-            for (String chunk : chunks()) {
+            for (List<String> group : chunkGroups()) {
                 if (cancel != null && cancel.get()) {
                     return true;
                 }
                 if (tally[0] + tally[1] > MAX_ROWS) {
                     break;
                 }
-                String q = Shell.quote(chunk);
-                Shell.Result r = Privilege.run(
-                        "find " + q + " -type d -printf 'D|0|0|%p\\n' 2>/dev/null;"
-                                + "find " + q + " -type f -printf 'F|%s|%T@|%p\\n' 2>/dev/null;");
+                StringBuilder cmd = new StringBuilder();
+                for (String chunk : group) {
+                    String q = Shell.quote(chunk);
+                    cmd.append("find ").append(q)
+                            .append(" -type d -printf 'D|0|0|%p\\n' 2>/dev/null;");
+                    cmd.append("find ").append(q)
+                            .append(" -type f -printf 'F|%s|%T@|%p\\n' 2>/dev/null;");
+                }
+                Shell.Result r = Privilege.run(cmd.toString());
                 if (r == null || r.output == null) {
                     continue;
                 }
@@ -265,6 +297,12 @@ public final class Indexer {
                         if (now - lastReport > 250) {
                             lastReport = now;
                             report(cb, tally);
+                        }
+                        // let the storage and the CPU breathe between batches
+                        try {
+                            Thread.sleep(6);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
                         }
                         if (tally[0] + tally[1] > MAX_ROWS) {
                             break;
@@ -292,10 +330,10 @@ public final class Indexer {
             }
         }
     }
-
     private static void report(Progress cb, int[] tally) {
         lastDirs = tally[0];
         lastFiles = tally[1];
+        FileIndex.setCached(tally[0] + tally[1], FileIndex.cachedBytes());
         if (cb == null) {
             return;
         }

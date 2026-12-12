@@ -186,8 +186,8 @@ public class IndexActivity extends AppCompatActivity {
         boolean running = Indexer.isRunning();
         bar.setVisibility(running ? View.VISIBLE : View.GONE);
         FileIndex idx = FileIndex.get();
-        long n = idx.count();
-        String size = Formatter.formatShortFileSize(this, idx.sizeBytes());
+        long n = Indexer.rows();
+        String size = Formatter.formatShortFileSize(this, FileIndex.cachedBytes());
 
         if (running) {
             int done = Indexer.runningDirs() + Indexer.runningFiles();

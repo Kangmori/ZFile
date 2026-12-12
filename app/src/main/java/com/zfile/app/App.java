@@ -162,27 +162,58 @@ public class App extends Application {
         });
     }
 
+    private static final java.util.concurrent.ExecutorService DIAG =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread th = new Thread(r, "zfile-diag");
+                th.setDaemon(true);
+                th.setPriority(Thread.MIN_PRIORITY);
+                return th;
+            });
+    private static final java.util.concurrent.atomic.AtomicInteger DIAG_PENDING =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Writes one diagnostic line. Never blocks the caller: the file I/O happens on a
+     * single low-priority thread, and bursts are dropped rather than queued, because the
+     * log must never be the reason the UI stutters.
+     */
     public static void diag(String message) {
         Log.i(TAG, message);
+        if (DIAG_PENDING.get() > 256) {
+            return;
+        }
+        final String line = message;
+        DIAG_PENDING.incrementAndGet();
         try {
-            File dir = sInstance == null ? null : sInstance.getExternalFilesDir(null);
-            if (dir == null) {
-                return;
-            }
-            if (!dir.exists()) {
-                dir.mkdirs();
-            }
-            String stamp = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
-                    .format(new Date());
-            File logFile = new File(dir, "zfile-diag.log");
-            if (logFile.length() > 512 * 1024) {
-                //noinspection ResultOfMethodCallIgnored
-                logFile.delete();
-            }
-            FileOutputStream fos = new FileOutputStream(logFile, true);
-            fos.write((stamp + " " + message + "\n").getBytes("UTF-8"));
-            fos.close();
+            DIAG.execute(() -> {
+                try {
+                    write(line);
+                } catch (Throwable ignored) {
+                } finally {
+                    DIAG_PENDING.decrementAndGet();
+                }
+            });
         } catch (Throwable ignored) {
+            DIAG_PENDING.decrementAndGet();
         }
     }
-}
+
+    private static void write(String message) throws java.io.IOException {
+        File dir = sInstance == null ? null : sInstance.getExternalFilesDir(null);
+        if (dir == null) {
+            return;
+        }
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        String stamp = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+                .format(new Date());
+        File logFile = new File(dir, "zfile-diag.log");
+        if (logFile.length() > 512 * 1024) {
+            //noinspection ResultOfMethodCallIgnored
+            logFile.delete();
+        }
+        try (FileOutputStream fos = new FileOutputStream(logFile, true)) {
+            fos.write((stamp + " " + message + "\n").getBytes("UTF-8"));
+        }
+    }}

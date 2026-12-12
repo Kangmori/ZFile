@@ -103,6 +103,9 @@ public final class IndexWatcher {
     }
 
     private static void enqueue(String path) {
+        if (Indexer.isRunning()) {
+            return;           // the running build is a better source of truth
+        }
         synchronized (PENDING) {
             if (PENDING.size() >= MAX_BURST) {
                 overflowed = true;
