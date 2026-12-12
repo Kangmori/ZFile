@@ -2,6 +2,76 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.18.4
+
+- The index service refuses a second build while one is running and says so.
+- Bottom bar shows `free / total` only.
+
+## 0.18.3
+
+- Pull down has three stops: release to refresh, then a "keep holding" countdown of
+  three seconds, then release to refresh the index. Sliding back up steps down again.
+
+## 0.18.2
+
+- Pull stops are distance based (72 dp refresh, 140 dp index) instead of timed.
+- Bottom bar shows storage usage of the current volume.
+- PDF thumbnails, list row height (compact/normal/tall), 7z solid mode, a default
+  compression level, and a confirmation when leaving during an operation.
+
+## 0.18.1
+
+- New settings pages: general (home folder, pull-to-refresh switch, overwrite
+  confirmation, delete sources after compressing) and archives (default format, zip
+  confirmation threshold).
+- Interface gains list font size and a switch to hide the floating button.
+
+## 0.18.0
+
+- One status bar under the breadcrumb for every dynamic operation: transfers, index
+  builds and the clipboard, each with its own action.
+- Long-pressing the floating button packs the clipboard straight into a zip, asking
+  first above a configurable size.
+
+## 0.17.9
+
+- Rows in the clipboard fade while the clipboard is in cut mode.
+- The clipboard strip gains a paste button and moves below the breadcrumb.
+
+## 0.17.8
+
+- Folders in the clipboard panel expand on a tap of the row; children are read-only
+  and capped at five.
+- Text files always open in the built-in editor, which now runs in its own process.
+
+## 0.17.7
+
+- Clipboard rows show a type badge, a remove cross, and expandable folders.
+- Opening a file uses the platform default handler first, falling back to our own
+  chooser only when nothing claims the type.
+
+## 0.17.6
+
+- Pull-to-refresh (release to reload) and a held pull to refresh the index.
+- The floating button offers new folder / new text file, and becomes a clipboard
+  action list when something is pending.
+- Settings pages gain a reset-to-defaults action.
+
+## 0.17.5
+
+- Favourites move to the toolbar title: tapping it opens favourites and common places.
+- Overflow menu down to refresh, jump to path, bookmark, settings, about.
+- File handling gains show item count, modified time and file size switches.
+
+## 0.17.4
+
+- Settings split into two levels: a category list, then one page per category.
+
+## 0.17.3
+
+- Restored the index progress strip and made the counters persist across launches.
+- Settings regrouped into interface / file handling / permissions / index.
+
 ## 0.17.2
 
 Building the index no longer makes the app stutter.

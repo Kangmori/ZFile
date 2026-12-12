@@ -79,6 +79,25 @@ fts (tok)                    -- contentless; tokens = name + CJK bigrams
 - **Measured on a real device**: 15 604 directories + 68 774 files → **71 261 rows**, **56 s**, **39 MB**
 - One background-priority thread, per-directory chunks, commit every 2000 rows
 
+### Screen layout
+
+```
+toolbar    back · title (opens favourites and common places) · search · view/sort · overflow
+breadcrumb storage > sdcard > Download
+status bar transfers / index build / clipboard, one at a time, each with its action
+list       tap a row to open, tap the icon to multi-select, long press for the panel
+bottom     item count · privilege backend · free / total space · home
+```
+
+- **Three-stage pull**: at 72 dp "release to refresh", at 230 dp a three second
+  "keep holding" countdown, then "release to refresh the index"; sliding back up
+  steps the hint down again
+- **Clipboard**: after copy or cut the corner button turns into a three-dot menu, a
+  strip shows how much is pending, and every item can be inspected, expanded or
+  dropped; rows in cut mode fade in the list
+- **Long-pressing** that button packs the clipboard straight into an archive, asking
+  first above the configured size
+
 ### Text editor
 
 Tapping `.txt .md .json .py .sh .java …` (60+ extensions, plus extension-less names such as
