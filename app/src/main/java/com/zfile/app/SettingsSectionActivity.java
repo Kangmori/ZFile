@@ -120,6 +120,24 @@ public class SettingsSectionActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_SHOW_CHIP, true));
                     build();
                 });
+        addRow(getString(R.string.setting_show_count),
+                Prefs.getBool(Prefs.KEY_SHOW_COUNT, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_COUNT,
+                            !Prefs.getBool(Prefs.KEY_SHOW_COUNT, true));
+                    build();
+                });
+        addRow(getString(R.string.setting_show_date),
+                Prefs.getBool(Prefs.KEY_SHOW_DATE, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_DATE,
+                            !Prefs.getBool(Prefs.KEY_SHOW_DATE, true));
+                    build();
+                });
+        addRow(getString(R.string.setting_show_size),
+                Prefs.getBool(Prefs.KEY_SHOW_SIZE, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_SIZE,
+                            !Prefs.getBool(Prefs.KEY_SHOW_SIZE, true));
+                    build();
+                });
 
                 break;
             case SECTION_PERMISSIONS:

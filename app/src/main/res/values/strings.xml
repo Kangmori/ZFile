@@ -229,4 +229,19 @@
     <string name="setting_sort_desc">Descending</string>
     <string name="setting_more">About</string>
     <string name="index_last_built">Last built</string>
+    <string name="loc_section_fav">Favourites</string>
+    <string name="loc_section_common">Common places</string>
+    <string name="loc_section_actions">Actions</string>
+    <string name="loc_device">Internal storage</string>
+    <string name="loc_root">Root</string>
+    <string name="loc_appdata">App data (Android/data)</string>
+    <string name="loc_manage">Manage favourites</string>
+    <string name="setting_show_count">Show folder item count</string>
+    <string name="setting_show_date">Show modified time</string>
+    <string name="setting_show_size">Show file size</string>
+    <string name="menu_download">Downloads</string>
+    <string name="loc_documents">Documents</string>
+    <string name="loc_pictures">Pictures</string>
+    <string name="loc_music">Music</string>
+    <string name="loc_movies">Movies</string>
 </resources>

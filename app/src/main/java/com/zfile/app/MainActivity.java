@@ -65,8 +65,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private HorizontalScrollView crumbScroll;
     private LinearLayout selectionBar;
     private LinearLayout bottomArea;
-    private LinearLayout favRow;
-    private HorizontalScrollView favScroll;
     private TextView status;
     private TextView emptyView;
     private RecyclerView list;
@@ -90,8 +88,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         crumbScroll = findViewById(R.id.crumbScroll);
         selectionBar = findViewById(R.id.selectionBar);
         bottomArea = findViewById(R.id.bottomArea);
-        favRow = findViewById(R.id.favRow);
-        favScroll = findViewById(R.id.favScroll);
         status = findViewById(R.id.status);
         emptyView = findViewById(R.id.empty);
         list = findViewById(R.id.list);
@@ -131,6 +127,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         // warm up the native 7-Zip backend (extract + chmod + version probe)
         Privilege.pool().execute(Native7z::available);
         App.applySystemBarAppearance(this);
+
+        // the title is the way into favourites and common places
+        attachTitleClick();
         if (getIntent() != null && getIntent().getBooleanExtra("rebuild_index", false)) {
             com.zfile.app.index.Indexer.deleteIndex();
             com.zfile.app.index.IndexService.startRebuild(this);
@@ -334,14 +333,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         emptyView.setText(R.string.empty_dir);
         emptyView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
         status.setText(getString(R.string.status_items, adapter.getItemCount(), ""));
-        toolbar.setTitle(R.string.storage_roots);
-        rebuildFavorites();
+        toolbar.setTitle(getString(R.string.storage_roots) + "  ▾");
+        attachTitleClick();
     }
 
     private void load(File dir) {
         currentDir = dir;
         Prefs.putString(Prefs.KEY_LAST_DIR, dir.getAbsolutePath());
-        addRecent(dir.getAbsolutePath());
         exitSelection();
         buildCrumb();
         emptyView.setVisibility(View.GONE);
@@ -404,8 +402,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     });
                 }
                 updateTitle();
-                rebuildFavorites();
-            });
+                    });
         });
     }
 
@@ -547,61 +544,164 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
-    // ---------------------------------------------------------- favorites
+    // ---------------------------------------------------------- locations
 
-    private void rebuildFavorites() {
-        favRow.removeAllViews();
+    /** Tapping the toolbar title opens this: favourites plus common places. */
+    /** The toolbar creates its title view lazily, so bind the click late. */
+    private void attachTitleClick() {
+        toolbar.post(() -> {
+            for (int i = 0; i < toolbar.getChildCount(); i++) {
+                View child = toolbar.getChildAt(i);
+                if (child instanceof TextView) {
+                    child.setOnClickListener(v -> showLocations());
+                }
+            }
+        });
+    }
+    private void showLocations() {
         final List<String> favs = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(6), dp(6), dp(6), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(16));
+        bg.setColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFF2A2A2A));
+        panel.setBackground(bg);
 
-        TextView add = makeChip("★ " + getString(R.string.fav_add), 0xFF37474F);
-        add.setOnClickListener(v -> addBookmark());
-        favRow.addView(add);
+        final android.widget.PopupWindow[] holder = new android.widget.PopupWindow[1];
 
-        TextView recent = makeChip("↻ " + getString(R.string.menu_recent), 0xFF4E342E);
-        recent.setOnClickListener(v -> showRecent());
-        favRow.addView(recent);
-
+        addLocHeader(panel, getString(R.string.loc_section_fav));
+        if (favs.isEmpty()) {
+            addLocNote(panel, getString(R.string.bookmark_empty));
+        }
         for (final String path : favs) {
             String raw = new File(path).getName();
             final String label = raw.isEmpty() ? path : raw;
-            TextView chip = makeChip(label, 0xFF1565C0);
-            chip.setOnClickListener(v -> navigateTo(path));
-            chip.setOnLongClickListener(v -> {
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(label)
-                        .setItems(new String[]{getString(R.string.fav_remove)}, (d, w) -> {
-                            favs.remove(path);
-                            Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(favs));
-                            rebuildFavorites();
-                        })
-                        .show();
-                return true;
+            addLocItem(panel, label, path, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                navigateTo(path);
             });
-            favRow.addView(chip);
         }
-        favScroll.setVisibility(favRow.getChildCount() > 1 ? View.VISIBLE : View.VISIBLE);
+
+        addLocHeader(panel, getString(R.string.loc_section_common));
+        File ext = android.os.Environment.getExternalStorageDirectory();
+        addLocItem(panel, getString(R.string.loc_device), ext.getAbsolutePath(),
+                () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    navigateTo(ext.getAbsolutePath());
+                });
+        for (String[] entry : commonPlaces(ext)) {
+            final String path = entry[1];
+            addLocItem(panel, entry[0], path, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                navigateTo(path);
+            });
+        }
+
+        addLocHeader(panel, getString(R.string.loc_section_actions));
+        addLocItem(panel, getString(R.string.menu_bookmark), "", () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+            addBookmark();
+        });
+        addLocItem(panel, getString(R.string.loc_manage), "", () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+            showBookmarks();
+        });
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(panel);
+
+        android.widget.PopupWindow pw = new android.widget.PopupWindow(scroll,
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.78f),
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+        pw.setElevation(dp(12));
+        pw.setOutsideTouchable(true);
+        int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.6f);
+        scroll.setLayoutParams(new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        pw.setHeight(max);
+        pw.showAsDropDown(toolbar, dp(12), 0);
+        holder[0] = pw;
     }
 
-    private TextView makeChip(String text, int color) {
+    /** Name, path pairs for the places a person actually opens. */
+    private List<String[]> commonPlaces(File ext) {
+        String base = ext.getAbsolutePath();
+        List<String[]> out = new ArrayList<>();
+        out.add(new String[]{getString(R.string.menu_download), base + "/Download"});
+        out.add(new String[]{getString(R.string.loc_documents), base + "/Documents"});
+        out.add(new String[]{getString(R.string.loc_pictures),
+                base + "/Pictures"});
+        out.add(new String[]{getString(R.string.loc_music), base + "/Music"});
+        out.add(new String[]{getString(R.string.loc_movies), base + "/Movies"});
+        out.add(new String[]{getString(R.string.loc_appdata), base + "/Android/data"});
+        out.add(new String[]{getString(R.string.loc_root), "/"});
+        return out;
+    }
+
+    private void addLocHeader(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setPadding(dp(14), dp(10), dp(14), dp(4));
+        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorPrimary, 0xFF7C4DFF));
+        parent.addView(tv);
+    }
+
+    private void addLocNote(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setPadding(dp(10), dp(5), dp(10), dp(5));
-        tv.setMaxLines(1);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
-        bg.setColor(color);
-        tv.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(6);
-        lp.bottomMargin = dp(2);
-        tv.setLayoutParams(lp);
-        return tv;
+        tv.setPadding(dp(14), dp(2), dp(14), dp(6));
+        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        parent.addView(tv);
     }
 
+    private void addLocItem(LinearLayout parent, String label, String subtitle,
+                            Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
+        row.setBackgroundResource(android.R.drawable.list_selector_background);
+
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        title.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
+        row.addView(title);
+
+        if (!subtitle.isEmpty()) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            sub.setMaxLines(1);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            sub.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+            row.addView(sub);
+        }
+
+        row.setOnClickListener(v -> action.run());
+        parent.addView(row);
+    }
     private void addBookmark() {
         if (currentDir == null) {
             return;
@@ -613,40 +713,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(items));
         }
         toast(getString(R.string.bookmark_added));
-        rebuildFavorites();
-    }
-
-    private void addRecent(String path) {
-        List<String> items = splitList(Prefs.getString(Prefs.KEY_RECENT, ""));
-        items.remove(path);
-        items.add(0, path);
-        while (items.size() > 12) {
-            items.remove(items.size() - 1);
-        }
-        Prefs.putString(Prefs.KEY_RECENT, joinList(items));
-    }
-
-    private void showRecent() {
-        final List<String> items = splitList(Prefs.getString(Prefs.KEY_RECENT, ""));
-        if (items.isEmpty()) {
-            toast(getString(R.string.recent_empty));
-            return;
-        }
-        String[] labels = new String[items.size() + 1];
-        for (int i = 0; i < items.size(); i++) {
-            labels[i] = items.get(i);
-        }
-        labels[items.size()] = "✕ " + getString(R.string.clear);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.menu_recent)
-                .setItems(labels, (d, w) -> {
-                    if (w == items.size()) {
-                        Prefs.putString(Prefs.KEY_RECENT, "");
-                    } else {
-                        navigateTo(items.get(w));
-                    }
-                })
-                .show();
     }
 
     private void showBookmarks() {
@@ -660,7 +726,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .setItems(items.toArray(new String[0]), (d, w) -> navigateTo(items.get(w)))
                 .setNeutralButton(R.string.fav_remove, (d, w) -> {
                     Prefs.putString(Prefs.KEY_BOOKMARKS, "");
-                    rebuildFavorites();
                 })
                 .show();
     }
@@ -706,7 +771,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void updateSelectionUi() {
         boolean on = selecting && adapter.hasSelection();
         selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        favScroll.setVisibility(on ? View.GONE : View.VISIBLE);
         fab.setVisibility(on ? View.GONE : View.VISIBLE);
         toolbar.setNavigationIcon(on ? R.drawable.ic_close : R.drawable.ic_up);
         updateTitle();
@@ -720,9 +784,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             toolbar.setTitle("🔍 " + searchQuery);
         } else if (currentDir != null) {
             String n = displayName(currentDir);
-            toolbar.setTitle(n);
+            toolbar.setTitle(n + "  ▾");
+            attachTitleClick();
         } else {
-            toolbar.setTitle(R.string.storage_roots);
+            toolbar.setTitle(getString(R.string.storage_roots) + "  ▾");
+        attachTitleClick();
+            attachTitleClick();
         }
     }
 
@@ -917,13 +984,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
         } else if (id == R.id.action_view) {
             showViewSort();
-        } else if (id == R.id.action_hidden) {
-            Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
-            if (currentDir != null) {
-                load(currentDir);
-            }
-
-        } else if (id == R.id.action_search) {
+                } else if (id == R.id.action_search) {
             Intent s = new Intent(this, SearchActivity.class);
             s.putExtra(SearchActivity.EXTRA_ROOT,
                     currentDir == null ? "/" : currentDir.getAbsolutePath());
@@ -932,13 +993,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             promptJump();
         } else if (id == R.id.action_bookmark) {
             addBookmark();
-        } else if (id == R.id.action_recent) {
-            showRecent();
-        } else if (id == R.id.action_bookmarks) {
-            showBookmarks();
-        } else if (id == R.id.action_privilege) {
-            showPrivilege();
-        } else if (id == R.id.action_settings) {
+                                } else if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else if (id == R.id.action_about) {
             startActivity(new Intent(this, AboutActivity.class));

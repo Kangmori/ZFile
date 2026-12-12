@@ -157,22 +157,7 @@
         android:orientation="vertical"
         android:background="?attr/colorSurfaceContainer">
 
-        <HorizontalScrollView
-            android:id="@+id/favScroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="4dp">
-
-            <LinearLayout
-                android:id="@+id/favRow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical" />
-        </HorizontalScrollView>
+        
 
         <LinearLayout
             android:layout_width="match_parent"

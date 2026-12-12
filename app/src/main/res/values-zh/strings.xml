@@ -229,4 +229,19 @@
     <string name="setting_sort_desc">倒序排列</string>
     <string name="setting_more">关于</string>
     <string name="index_last_built">上次建立</string>
+    <string name="loc_section_fav">收藏</string>
+    <string name="loc_section_common">常用位置</string>
+    <string name="loc_section_actions">操作</string>
+    <string name="loc_device">设备存储</string>
+    <string name="loc_root">根目录</string>
+    <string name="loc_appdata">应用数据（Android/data）</string>
+    <string name="loc_manage">管理收藏</string>
+    <string name="setting_show_count">显示文件夹条目数</string>
+    <string name="setting_show_date">显示修改时间</string>
+    <string name="setting_show_size">显示文件大小</string>
+    <string name="menu_download">下载</string>
+    <string name="loc_documents">文档</string>
+    <string name="loc_pictures">图片</string>
+    <string name="loc_music">音乐</string>
+    <string name="loc_movies">视频</string>
 </resources>

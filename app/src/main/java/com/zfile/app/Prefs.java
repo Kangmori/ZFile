@@ -20,6 +20,9 @@ public final class Prefs {
     public static final String KEY_THUMBS = "thumbnails";
     public static final String KEY_FOLDER_STYLE = "folder_style";
     public static final String KEY_SHOW_CHIP = "show_chip";
+    public static final String KEY_SHOW_COUNT = "show_count";
+    public static final String KEY_SHOW_DATE = "show_date";
+    public static final String KEY_SHOW_SIZE = "show_size";
     public static final String KEY_DYNAMIC_COLOR = "dynamic_color";
     public static final String KEY_INDEX_AT = "index_at";
     public static final String KEY_INDEX_ROWS = "index_rows";

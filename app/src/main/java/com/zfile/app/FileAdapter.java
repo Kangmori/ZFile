@@ -212,27 +212,41 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             h.icon.setImageResource(R.drawable.ic_file);
         }
 
+        boolean showCount = Prefs.getBool(Prefs.KEY_SHOW_COUNT, true);
+        boolean showDate = Prefs.getBool(Prefs.KEY_SHOW_DATE, true);
+        boolean showSize = Prefs.getBool(Prefs.KEY_SHOW_SIZE, true);
+
         if (viewMode == 2) {
-            h.detail.setText(item.dir ? dirDetail(h, item) : Formatter.formatShortFileSize(
-                    h.itemView.getContext(), item.size));
+            String d = item.dir ? (showCount ? dirDetail(h, item) : "")
+                    : (showSize ? Formatter.formatShortFileSize(
+                            h.itemView.getContext(), item.size) : "");
+            h.detail.setText(d);
+            h.detail.setVisibility(d.isEmpty() ? View.GONE : View.VISIBLE);
         } else if (viewMode == 1) {
-            h.detail.setText(item.dir ? dirDetail(h, item) : "");
+            String d = item.dir ? (showCount ? dirDetail(h, item) : "")
+                    : (showSize ? Formatter.formatShortFileSize(
+                            h.itemView.getContext(), item.size) : "");
+            h.detail.setText(d);
+            h.detail.setVisibility(d.isEmpty() ? View.GONE : View.VISIBLE);
             int tight = (int) (h.itemView.getResources().getDisplayMetrics().density * 4);
             h.itemView.setPadding(tight * 4, tight, tight * 4, tight);
         } else {
             StringBuilder sb = new StringBuilder();
             if (item.dir) {
-                sb.append(dirDetail(h, item));
-            } else {
+                if (showCount) {
+                    sb.append(dirDetail(h, item));
+                }
+            } else if (showSize) {
                 sb.append(Formatter.formatShortFileSize(h.itemView.getContext(), item.size));
             }
-            String count = sb.toString();
-            sb.setLength(0);
-            if (!count.isEmpty()) {
-                sb.append(count).append("  ·  ");
+            if (showDate) {
+                if (sb.length() > 0) {
+                    sb.append("  ·  ");
+                }
+                sb.append(dateFormat.format(new Date(item.modified)));
             }
-            sb.append(dateFormat.format(new Date(item.modified)));
             h.detail.setText(sb.toString());
+            h.detail.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
             int pad = (int) (h.itemView.getResources().getDisplayMetrics().density * 9);
             h.itemView.setPadding(pad * 2, pad, pad * 2, pad);
         }
