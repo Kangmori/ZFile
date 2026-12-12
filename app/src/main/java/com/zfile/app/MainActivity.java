@@ -988,6 +988,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
             return;
         }
+        // text, scripts and code always open in our own editor (its own process)
+        if (!item.dir && TextEditor.isText(item.name)
+                && TextEditor.open(this, item.path, item.name)) {
+            return;
+        }
         Intent view = viewIntent(item.path, item.name);
         if (view == null) {
             toast(getString(R.string.toast_failed, item.name));
@@ -1143,9 +1148,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         askCompress(targets);
     }
 
+    private static final int CLIP_PREVIEW = 5;
+
     /**
-     * Clipboard panel: one row per pending item, with a type badge, a remove cross, and —
-     * for folders — an inline expander. Tapping a file opens it the normal way.
+     * Clipboard panel: one row per pending item. A folder expands on a tap of the whole
+     * row; its children are read-only and capped at five.
      */
     private void showClipboard() {
         if (clip.isEmpty()) {
@@ -1155,9 +1162,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(4), dp(8), dp(4), dp(8));
-
         for (String path : new ArrayList<>(clip)) {
-            addClipRow(list, path, 0);
+            list.addView(buildClipRow(path, 0, false));
         }
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
@@ -1179,16 +1185,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         dlg.show();
     }
 
-    private void addClipRow(LinearLayout parent, final String path, int depth) {
+    /** One row plus, for folders, the hidden container its children land in. */
+    private View buildClipRow(final String path, final int depth, final boolean child) {
         final File file = new File(path);
-        boolean dir = file.isDirectory();
+        final boolean dir = file.isDirectory();
+
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12 + depth * 16), dp(8), dp(8), dp(8));
+        row.setBackgroundResource(android.R.drawable.list_selector_background);
 
-        // type badge: extension for files, a folder glyph for directories
         TextView badge = new TextView(this);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         badge.setGravity(android.view.Gravity.CENTER);
@@ -1231,93 +1241,87 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         sub.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
         texts.addView(sub);
-
         row.addView(texts);
 
-        if (dir) {
-            TextView expand = new TextView(this);
-            expand.setText("▸");
-            expand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-            expand.setPadding(dp(10), dp(4), dp(10), dp(4));
-            expand.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                    com.google.android.material.R.attr.colorPrimary, 0xFF7C4DFF));
-            expand.setOnClickListener(v -> {
-                if (Boolean.TRUE.equals(expand.getTag())) {
-                    return;
+        if (!child) {
+            TextView remove = new TextView(this);
+            remove.setText("✕");
+            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            remove.setPadding(dp(10), dp(4), dp(12), dp(4));
+            remove.setTextColor(0xFFB00020);
+            remove.setOnClickListener(v -> {
+                clip.remove(path);
+                updateFab();
+                android.view.ViewGroup p = (android.view.ViewGroup) wrapper.getParent();
+                if (p != null) {
+                    p.removeView(wrapper);
+                    if (clip.isEmpty()) {
+                        toast(getString(R.string.clipboard_cleared));
+                    }
                 }
-                expand.setTag(Boolean.TRUE);
-                expand.setText("▾");
-                loadClipChildren(parent, row, path, depth + 1);
             });
-            row.addView(expand);
+            row.addView(remove);
         }
 
-        TextView remove = new TextView(this);
-        remove.setText("✕");
-        remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        remove.setPadding(dp(10), dp(4), dp(12), dp(4));
-        remove.setTextColor(0xFFB00020);
-        remove.setOnClickListener(v -> {
-            clip.remove(path);
-            updateFab();
-            android.view.ViewGroup p = (android.view.ViewGroup) row.getParent();
-            if (p != null) {
-                p.removeView(row);
-                if (clip.isEmpty()) {
-                    toast(getString(R.string.clipboard_cleared));
-                }
-            }
-        });
-        row.addView(remove);
+        wrapper.addView(row);
 
-        row.setOnClickListener(v -> {
-            if (dir) {
-                return;
-            }
-            openWith(new FileItem(file));
-        });
-
-        parent.addView(row);
+        if (dir) {
+            final LinearLayout group = new LinearLayout(this);
+            group.setOrientation(LinearLayout.VERTICAL);
+            group.setVisibility(View.GONE);
+            wrapper.addView(group);
+            row.setOnClickListener(v -> toggleGroup(group, path, depth + 1));
+        } else {
+            row.setOnClickListener(v -> openWith(new FileItem(file)));
+        }
+        return wrapper;
     }
 
-    /** Loads one level of a clipboard folder underneath its row. */
-    private void loadClipChildren(final LinearLayout parent, final LinearLayout row,
-                                  final String path, final int depth) {
-        final int index = parent.indexOfChild(row);
+    /** Tap a folder row to expand (first five children) or collapse it again. */
+    private void toggleGroup(final LinearLayout group, final String path, final int depth) {
+        if (group.getVisibility() == View.VISIBLE) {
+            group.setVisibility(View.GONE);
+            group.removeAllViews();
+            return;
+        }
+        group.setVisibility(View.VISIBLE);
+        group.removeAllViews();
+        group.addView(noteRow(R.string.loading));
+
         Privilege.pool().execute(() -> {
-            List<FileItem> kids = Fs.list(new File(path), false);
+            final List<FileItem> kids = Fs.list(new File(path), false);
             runOnUiThread(() -> {
-                int insertAt = index + 1;
+                group.removeAllViews();
                 if (kids.isEmpty()) {
-                    TextView none = new TextView(this);
-                    none.setText(R.string.empty_dir);
-                    none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                    none.setPadding(dp(28 + depth * 16), dp(6), dp(12), dp(6));
-                    none.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                            this, com.google.android.material.R.attr.colorOnSurfaceVariant,
-                            0xFF888888));
-                    parent.addView(none, insertAt);
+                    group.addView(noteRow(R.string.empty_dir));
                     return;
                 }
-                int count = 0;
+                int shown = 0;
                 for (FileItem kid : kids) {
-                    if (count++ >= 200) {
+                    if (shown++ >= CLIP_PREVIEW) {
                         break;
                     }
-                    addClipRowAt(parent, kid.path, depth, insertAt++);
+                    group.addView(buildClipRow(kid.path, depth, true));
+                }
+                if (kids.size() > CLIP_PREVIEW) {
+                    group.addView(noteRow(R.string.clip_first_n, CLIP_PREVIEW));
                 }
             });
         });
     }
 
-    private void addClipRowAt(LinearLayout parent, String path, int depth, int index) {
-        int before = parent.getChildCount();
-        addClipRow(parent, path, depth);
-        if (parent.getChildCount() > before) {
-            android.view.View child = parent.getChildAt(parent.getChildCount() - 1);
-            parent.removeViewAt(parent.getChildCount() - 1);
-            parent.addView(child, Math.min(index, parent.getChildCount()));
-        }
+    private TextView noteRow(int res) {
+        return noteRow(res, 0);
+    }
+
+    private TextView noteRow(int res, int arg) {
+        TextView tv = new TextView(this);
+        tv.setText(arg == 0 ? getString(res) : getString(res, arg));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setPadding(dp(28), dp(6), dp(12), dp(6));
+        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        return tv;
     }
 
     private static String extensionOfName(String name) {
@@ -1328,34 +1332,47 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         String ext = name.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);
         return ext.length() > 4 ? ext.substring(0, 4) : ext;
     }
-    /** Swaps the FAB between "new" and "pending clipboard", with a pulse for the latter. */
+    /** Swaps the FAB between "new" and "pending clipboard"; the count lives in the strip. */
     private void updateFab() {
-        if (fab == null) {
-            return;
+        if (fab != null) {
+            boolean pending = !clip.isEmpty();
+            fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
+            fab.setContentDescription(getString(pending
+                    ? R.string.clipboard_title : R.string.fab_new));
         }
-        boolean pending = !clip.isEmpty();
-        fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
-        fab.setContentDescription(getString(pending
-                ? R.string.clipboard_title : R.string.fab_new));
-        fab.animate().cancel();
-        fab.setScaleX(1f);
-        fab.setScaleY(1f);
-        if (pending) {
-            pulse();
-        }
+        updateClipStrip();
     }
 
-    private void pulse() {
-        if (fab == null) {
+    /** Pending clipboard size, shown in the small strip under the toolbar. */
+    private void updateClipStrip() {
+        View strip = findViewById(R.id.clipStrip);
+        TextView text = findViewById(R.id.clipStripText);
+        if (strip == null || text == null) {
             return;
         }
-        fab.animate().scaleX(1.08f).scaleY(1.08f).setDuration(620)
-                .withEndAction(() -> {
-                    if (!clip.isEmpty() && fab != null) {
-                        fab.animate().scaleX(1f).scaleY(1f).setDuration(620)
-                                .withEndAction(this::pulse).start();
-                    }
-                }).start();
+        int files = 0;
+        int dirs = 0;
+        for (String p : clip) {
+            if (new File(p).isDirectory()) {
+                dirs++;
+            } else {
+                files++;
+            }
+        }
+        if (clip.isEmpty()) {
+            strip.setVisibility(View.GONE);
+            return;
+        }
+        strip.setVisibility(View.VISIBLE);
+        text.setText(getString(R.string.clip_count, files, dirs));
+        View clear = findViewById(R.id.clipStripClear);
+        if (clear != null) {
+            clear.setOnClickListener(v -> {
+                clip.clear();
+                clipCut = false;
+                updateFab();
+            });
+        }
     }
     private void promptJump() {
         EditText et = new EditText(this);

@@ -47,6 +47,39 @@
             android:textColor="?attr/colorPrimary" />
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/clipStrip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/clipStripText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="?attr/colorPrimary" />
+
+        <TextView
+            android:id="@+id/clipStripClear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="6dp"
+            android:text="@string/clipboard_clear"
+            android:textSize="11sp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
     <HorizontalScrollView
         android:id="@+id/crumbScroll"
         android:layout_width="match_parent"

@@ -56,6 +56,7 @@
 
         <activity
             android:name=".TextActivity"
+            android:process=":editor"
             android:exported="false"
             android:label="@string/menu_open_with"
             android:windowSoftInputMode="adjustResize"
