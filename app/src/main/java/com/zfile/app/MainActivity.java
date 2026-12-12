@@ -1163,7 +1163,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             try {
                 ArchiveEngine.Progress cb = (pct, nm) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true));
-                ArchiveEngine.createArchive(files, target, fmt, 1, null, false, cb);
+                ArchiveEngine.createArchive(files, target, zipFmt, 1, null, false, cb);
                 runOnUiThread(() -> {
                     stopBusy();
                     toast(getString(R.string.compressed, target.getName()));
