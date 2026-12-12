@@ -47,16 +47,34 @@
             android:textColor="?attr/colorPrimary" />
     </LinearLayout>
 
+    <HorizontalScrollView
+        android:id="@+id/crumbScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:id="@+id/crumb"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical" />
+    </HorizontalScrollView>
+
     <LinearLayout
         android:id="@+id/clipStrip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="16dp"
+        android:paddingStart="18dp"
         android:paddingEnd="12dp"
-        android:paddingTop="2dp"
-        android:paddingBottom="2dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp"
         android:visibility="gone">
 
         <TextView
@@ -70,32 +88,32 @@
             android:textColor="?attr/colorPrimary" />
 
         <TextView
+            android:id="@+id/clipStripPaste"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="@string/menu_paste_short"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:textColor="?attr/colorPrimary" />
+
+        <TextView
             android:id="@+id/clipStripClear"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:padding="6dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
             android:text="@string/clipboard_clear"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:textColor="?attr/colorPrimary" />
     </LinearLayout>
-
-    <HorizontalScrollView
-        android:id="@+id/crumbScroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp">
-
-        <LinearLayout
-            android:id="@+id/crumb"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical" />
-    </HorizontalScrollView>
 
     <FrameLayout
         android:layout_width="match_parent"

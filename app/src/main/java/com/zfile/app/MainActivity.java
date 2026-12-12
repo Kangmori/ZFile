@@ -128,10 +128,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             if (clip.isEmpty()) {
                 return false;
             }
-            clip.clear();
-            clipCut = false;
-            updateFab();
-            toast(getString(R.string.clipboard_cleared));
+            compressClipHere();
             return true;
         });
 
@@ -1136,6 +1133,51 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
+    /**
+     * Long press on the FAB: pack the clipboard into <first item>.zip right here, at the
+     * fastest level. No dialog, no options — that is the whole point of the gesture.
+     */
+    private void compressClipHere() {
+        if (clip.isEmpty() || currentDir == null) {
+            return;
+        }
+        String base = new File(clip.get(0)).getName();
+        if (base.isEmpty()) {
+            base = "archive";
+        }
+        File out = new File(currentDir, base + ".zip");
+        int i = 1;
+        while (out.exists()) {
+            out = new File(currentDir, base + " (" + (++i) + ").zip");
+        }
+        final List<File> files = new ArrayList<>();
+        for (String p : clip) {
+            files.add(new File(p));
+        }
+        final File target = out;
+        final File dir = currentDir;
+        exitSelection();
+        startBusy();
+        progress.setIndeterminate(false);
+        Privilege.pool().execute(() -> {
+            try {
+                ArchiveEngine.Progress cb = (pct, nm) ->
+                        runOnUiThread(() -> progress.setProgressCompat(pct, true));
+                ArchiveEngine.createArchive(files, target, "zip", 1, null, false, cb);
+                runOnUiThread(() -> {
+                    stopBusy();
+                    toast(getString(R.string.compressed, target.getName()));
+                    load(dir);
+                });
+            } catch (Throwable e) {
+                App.diag("quick zip failed: " + e);
+                runOnUiThread(() -> {
+                    stopBusy();
+                    toast(getString(R.string.toast_failed, String.valueOf(e.getMessage())));
+                });
+            }
+        });
+    }
     /** Compress whatever is selected, or the clipboard, or just the folder itself. */
     private void compressCurrentSelectionOrHere() {
         List<String> targets = selectedPaths();
@@ -1304,7 +1346,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     group.addView(buildClipRow(kid.path, depth, true));
                 }
                 if (kids.size() > CLIP_PREVIEW) {
-                    group.addView(noteRow(R.string.clip_first_n, CLIP_PREVIEW));
+                    group.addView(noteRow(R.string.clip_more, kids.size()));
                 }
             });
         });
@@ -1334,6 +1376,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
     /** Swaps the FAB between "new" and "pending clipboard"; the count lives in the strip. */
     private void updateFab() {
+        if (adapter != null) {
+            adapter.setClip(clip, clipCut);
+        }
         if (fab != null) {
             boolean pending = !clip.isEmpty();
             fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
@@ -1365,6 +1410,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         strip.setVisibility(View.VISIBLE);
         text.setText(getString(R.string.clip_count, files, dirs));
+        View paste = findViewById(R.id.clipStripPaste);
+        if (paste != null) {
+            paste.setOnClickListener(v -> doPaste());
+        }
         View clear = findViewById(R.id.clipStripClear);
         if (clear != null) {
             clear.setOnClickListener(v -> {

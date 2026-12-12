@@ -44,10 +44,21 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
 
     private int viewMode = 0;
+    private java.util.Set<String> clipPaths = java.util.Collections.emptySet();
+    private boolean clipCut;
     private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
+    }
+
+    /** Rows that sit in the clipboard are dimmed while the clipboard is in cut mode. */
+    public void setClip(java.util.Collection<String> paths, boolean cut) {
+        clipPaths = paths == null || paths.isEmpty()
+                ? java.util.Collections.<String>emptySet()
+                : new java.util.HashSet<>(paths);
+        clipCut = cut;
+        notifyDataSetChanged();
     }
 
     public void setViewMode(int mode) {
@@ -251,6 +262,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             h.itemView.setPadding(pad * 2, pad, pad * 2, pad);
         }
 
+        h.itemView.setAlpha(clipCut && clipPaths.contains(item.path) ? 0.42f : 1f);
         boolean sel = selected.contains(item.path);
         h.itemView.setBackgroundColor(sel
                 ? h.itemView.getContext().getColor(R.color.zfile_selected)

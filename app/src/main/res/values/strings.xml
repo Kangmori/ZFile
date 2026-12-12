@@ -264,4 +264,6 @@
     <string name="clip_remove">Remove</string>
     <string name="clip_count">Clipboard: %1$d file(s) · %2$d folder(s)</string>
     <string name="clip_first_n">Only the first %1$d entries are listed</string>
+    <string name="clip_more">%1$d in total</string>
+    <string name="menu_paste_short">Paste</string>
 </resources>
