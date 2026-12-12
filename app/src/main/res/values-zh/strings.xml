@@ -141,4 +141,26 @@
     <string name="setting_dynamic_color">动态取色（Android 12+）</string>
     <string name="setting_appearance">外观</string>
     <string name="opening_entry">正在解出 %1$s…</string>    <string name="menu_view">查看与排序</string>
+    <string name="vs_view">查看</string>
+    <string name="vs_sort">排序</string>
+    <string name="view_detail">详细</string>
+    <string name="view_compact">紧凑</string>
+    <string name="view_grid">网格</string>
+    <string name="view_hidden">隐藏</string>
+    <string name="sort_name">名称</string>
+    <string name="sort_size">大小</string>
+    <string name="sort_date">日期</string>
+    <string name="sort_type">类型</string>
+    <string name="sort_order">降序</string>
+    <string name="items_count">%1$d 项</string>
+    <string name="folder_empty">空的</string>
+    <string name="chip_folders">文件夹</string>
+    <string name="chip_archives">压缩包</string>
+    <string name="chip_media">图片视频</string>
+    <string name="chip_docs">文档</string>
+    <string name="chip_fast_on">⚡ 索引搜索</string>
+    <string name="chip_fast_off">🐢 遍历磁盘</string>
+    <string name="searching">正在 %1$s 下搜索</string>
+    <string name="searching_count">已找到 %1$d 项 · 已扫描 %2$d</string>
+    <string name="search_done">找到 %1$d 项 · 扫描 %2$d 项 · 已完成</string>
 </resources>

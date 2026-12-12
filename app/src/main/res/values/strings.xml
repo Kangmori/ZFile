@@ -141,4 +141,26 @@
     <string name="setting_dynamic_color">Dynamic colour (Android 12+)</string>
     <string name="setting_appearance">Appearance</string>
     <string name="opening_entry">Extracting %1$s…</string>    <string name="menu_view">View and sort</string>
+    <string name="vs_view">View</string>
+    <string name="vs_sort">Sort</string>
+    <string name="view_detail">Detailed</string>
+    <string name="view_compact">Compact</string>
+    <string name="view_grid">Grid</string>
+    <string name="view_hidden">Hidden</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_date">Date</string>
+    <string name="sort_type">Type</string>
+    <string name="sort_order">Order</string>
+    <string name="items_count">%1$d items</string>
+    <string name="folder_empty">Empty</string>
+    <string name="chip_folders">Folders</string>
+    <string name="chip_archives">Archives</string>
+    <string name="chip_media">Media</string>
+    <string name="chip_docs">Documents</string>
+    <string name="chip_fast_on">⚡ Index search</string>
+    <string name="chip_fast_off">🐢 Filesystem walk</string>
+    <string name="searching">Searching under %1$s</string>
+    <string name="searching_count">%1$d found · %2$d scanned</string>
+    <string name="search_done">%1$d found · %2$d scanned · finished</string>
 </resources>

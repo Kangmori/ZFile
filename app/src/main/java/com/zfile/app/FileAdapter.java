@@ -43,21 +43,27 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     private final SimpleDateFormat dateFormat =
             new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault());
 
-    private boolean grid;
+    private int viewMode = 0;
+    private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
     }
 
-    public void setGrid(boolean grid) {
-        if (this.grid != grid) {
-            this.grid = grid;
+    public void setViewMode(int mode) {
+        if (this.viewMode != mode) {
+            this.viewMode = mode;
             notifyDataSetChanged();
         }
     }
 
+    /** 0 = detailed list, 1 = compact list, 2 = grid. */
+    public int viewMode() {
+        return viewMode;
+    }
+
     public boolean isGrid() {
-        return grid;
+        return viewMode == 2;
     }
 
     public void submit(List<FileItem> list) {
@@ -65,6 +71,29 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         items.addAll(list);
         selected.clear();
         notifyDataSetChanged();
+    }
+
+    /** Number of children of a directory, once known. */
+    public void setCount(String path, int count) {
+        Integer old = counts.put(path, count);
+        if (old == null || old != count) {
+            for (int i = 0; i < items.size(); i++) {
+                if (items.get(i).path.equals(path)) {
+                    notifyItemChanged(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Append incrementally found results without clearing the selection. */
+    public void append(List<FileItem> more) {
+        if (more.isEmpty()) {
+            return;
+        }
+        int start = items.size();
+        items.addAll(more);
+        notifyItemRangeInserted(start, more.size());
     }
 
     public List<FileItem> items() {
@@ -122,7 +151,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
 
     @Override
     public int getItemViewType(int position) {
-        return grid ? TYPE_GRID : TYPE_LIST;
+        return viewMode == 2 ? TYPE_GRID : TYPE_LIST;
     }
 
     @NonNull
@@ -159,7 +188,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
                 h.icon.setImageResource(R.drawable.ic_file);
                 final int px = Math.round(
                         h.itemView.getResources().getDisplayMetrics().density
-                                * (grid ? 40 : 30));
+                                * (viewMode == 2 ? 40 : 30));
                 final FileItem request = item;
                 Thumbs.request(item.path, px, (path, bmp) -> {
                     Object tag = h.itemView.getTag(R.id.tag_path);
@@ -183,17 +212,29 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             h.icon.setImageResource(R.drawable.ic_file);
         }
 
-        if (grid) {
-            h.detail.setText(item.dir ? "" : Formatter.formatShortFileSize(
+        if (viewMode == 2) {
+            h.detail.setText(item.dir ? dirDetail(h, item) : Formatter.formatShortFileSize(
                     h.itemView.getContext(), item.size));
+        } else if (viewMode == 1) {
+            h.detail.setText(item.dir ? dirDetail(h, item) : "");
+            int tight = (int) (h.itemView.getResources().getDisplayMetrics().density * 4);
+            h.itemView.setPadding(tight * 4, tight, tight * 4, tight);
         } else {
             StringBuilder sb = new StringBuilder();
-            if (!item.dir) {
+            if (item.dir) {
+                sb.append(dirDetail(h, item));
+            } else {
                 sb.append(Formatter.formatShortFileSize(h.itemView.getContext(), item.size));
-                sb.append("  ·  ");
+            }
+            String count = sb.toString();
+            sb.setLength(0);
+            if (!count.isEmpty()) {
+                sb.append(count).append("  ·  ");
             }
             sb.append(dateFormat.format(new Date(item.modified)));
             h.detail.setText(sb.toString());
+            int pad = (int) (h.itemView.getResources().getDisplayMetrics().density * 9);
+            h.itemView.setPadding(pad * 2, pad, pad * 2, pad);
         }
 
         boolean sel = selected.contains(item.path);
@@ -214,6 +255,16 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         return items.size();
     }
 
+
+    private String dirDetail(VH h, FileItem item) {
+        Integer n = counts.get(item.path);
+        if (n == null) {
+            return "";
+        }
+        return n == 0
+                ? h.itemView.getContext().getString(R.string.folder_empty)
+                : h.itemView.getContext().getString(R.string.items_count, n);
+    }
 
     private void showThumb(VH h, Bitmap bmp) {
         float d = h.itemView.getResources().getDisplayMetrics().density;

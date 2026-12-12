@@ -9,6 +9,7 @@ public final class Prefs {
     public static final String KEY_LANG = "lang";
     public static final String KEY_SHOW_HIDDEN = "show_hidden";
     public static final String KEY_GRID = "grid";
+    public static final String KEY_VIEW_MODE = "view_mode";
     public static final String KEY_SORT = "sort";
     public static final String KEY_SORT_DESC = "sort_desc";
     public static final String KEY_PRIVILEGE = "privilege";

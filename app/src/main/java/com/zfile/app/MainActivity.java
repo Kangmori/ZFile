@@ -103,7 +103,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         toolbar.setNavigationOnClickListener(v -> navigateUp());
 
         adapter = new FileAdapter(this);
-        adapter.setGrid(Prefs.getBool(Prefs.KEY_GRID, false));
+        adapter.setViewMode(Prefs.getInt(Prefs.KEY_VIEW_MODE,
+                Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0));
         applyLayoutManager();
         list.setAdapter(adapter);
 
@@ -161,11 +162,18 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void applyLayoutManager() {
-        if (adapter.isGrid()) {
+        if (adapter.viewMode() == 2) {
             list.setLayoutManager(new GridLayoutManager(this, 4));
         } else {
             list.setLayoutManager(new LinearLayoutManager(this));
         }
+    }
+
+    private void setViewMode(int mode) {
+        Prefs.putInt(Prefs.KEY_VIEW_MODE, mode);
+        Prefs.putBool(Prefs.KEY_GRID, mode == 2);
+        adapter.setViewMode(mode);
+        applyLayoutManager();
     }
 
     private void applyInsets() {
@@ -299,6 +307,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 status.setText(getString(R.string.status_items, out.size(),
                         Formatter.formatShortFileSize(this, ftotal))
                         + (sh == null ? "" : "  ·  " + sh.id()));
+                if (out.size() <= 400) {
+                    Privilege.pool().execute(() -> {
+                        for (FileItem it : out) {
+                            if (!it.dir) {
+                                continue;
+                            }
+                            String[] kids = new File(it.path).list();
+                            if (kids != null) {
+                                final int n = kids.length;
+                                runOnUiThread(() -> adapter.setCount(it.path, n));
+                            }
+                        }
+                    });
+                }
                 updateTitle();
                 rebuildFavorites();
             });
@@ -811,7 +833,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
 
         } else if (id == R.id.action_search) {
-            promptSearch();
+            Intent s = new Intent(this, SearchActivity.class);
+            s.putExtra(SearchActivity.EXTRA_ROOT,
+                    currentDir == null ? "/" : currentDir.getAbsolutePath());
+            startActivity(s);
         } else if (id == R.id.action_jump) {
             promptJump();
         } else if (id == R.id.action_bookmark) {
@@ -864,53 +889,122 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
-    /** ZArchiver-style combined "view and sort" sheet behind the toolbar icon. */
+    /** ZArchiver-style popup panel: two labelled rows of icon buttons. */
     private void showViewSort() {
-        final boolean grid = adapter.isGrid();
-        final int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
-        final boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
-        final String on = "\u2713  ";
-        final String off = "      ";
-        String[] items = {
-                (grid ? off : on) + getString(R.string.menu_list),
-                (grid ? on : off) + getString(R.string.menu_grid),
-                (sort == 0 ? on : off) + getString(R.string.menu_sort_name),
-                (sort == 1 ? on : off) + getString(R.string.menu_sort_size),
-                (sort == 2 ? on : off) + getString(R.string.menu_sort_date),
-                (desc ? on : off) + getString(R.string.menu_sort_desc),
-                (desc ? off : on) + getString(R.string.menu_sort_asc),
-        };
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding((int) (d * 16), (int) (d * 12), (int) (d * 16), (int) (d * 16));
+
+        int mode = adapter.viewMode();
+        int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
+        boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
+        boolean hidden = Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false);
+
+        panel.addView(groupLabel(getString(R.string.vs_view)));
+        LinearLayout viewRow = iconRow();
+        addOption(this, viewRow, R.drawable.ic_vs_detail, R.string.view_detail, mode == 0,
+                () -> setViewMode(0));
+        addOption(this, viewRow, R.drawable.ic_vs_compact, R.string.view_compact, mode == 1,
+                () -> setViewMode(1));
+        addOption(this, viewRow, R.drawable.ic_vs_grid, R.string.view_grid, mode == 2,
+                () -> setViewMode(2));
+        addOption(this, viewRow, R.drawable.ic_vs_hidden, R.string.view_hidden, hidden, () -> {
+            Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+            if (currentDir != null) {
+                load(currentDir);
+            }
+        });
+        panel.addView(viewRow);
+
+        panel.addView(groupLabel(getString(R.string.vs_sort)));
+        LinearLayout sortRow = iconRow();
+        addOption(this, sortRow, R.drawable.ic_vs_name, R.string.sort_name, sort == 0, () -> setSort(0));
+        addOption(this, sortRow, R.drawable.ic_vs_size, R.string.sort_size, sort == 1, () -> setSort(1));
+        addOption(this, sortRow, R.drawable.ic_vs_date, R.string.sort_date, sort == 2, () -> setSort(2));
+        addOption(this, sortRow, R.drawable.ic_vs_type, R.string.sort_type, sort == 3, () -> setSort(3));
+        addOption(this, sortRow, R.drawable.ic_vs_desc, R.string.sort_order, desc, () -> {
+            Prefs.putBool(Prefs.KEY_SORT_DESC, !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
+            if (currentDir != null) {
+                load(currentDir);
+            }
+        });
+        panel.addView(sortRow);
+
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(d * 20);
+        bg.setColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFF2A2A2A));
+        panel.setBackground(bg);
+
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.menu_view)
-                .setItems(items, (d, w) -> {
-                    switch (w) {
-                        case 0:
-                        case 1:
-                            boolean g = (w == 1);
-                            Prefs.putBool(Prefs.KEY_GRID, g);
-                            adapter.setGrid(g);
-                            applyLayoutManager();
-                            break;
-                        case 2:
-                        case 3:
-                        case 4:
-                            Prefs.putInt(Prefs.KEY_SORT, w - 2);
-                            if (currentDir != null) {
-                                load(currentDir);
-                            }
-                            break;
-                        case 5:
-                        case 6:
-                            Prefs.putBool(Prefs.KEY_SORT_DESC, w == 5);
-                            if (currentDir != null) {
-                                load(currentDir);
-                            }
-                            break;
-                        default:
-                            break;
-                    }
-                })
+                .setView(panel)
                 .show();
+    }
+
+    private void setSort(int sort) {
+        Prefs.putInt(Prefs.KEY_SORT, sort);
+        if (currentDir != null) {
+            load(currentDir);
+        }
+    }
+
+    private TextView groupLabel(String text) {
+        float d = getResources().getDisplayMetrics().density;
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurface, 0xFFEEEEEE));
+        tv.setPadding(0, (int) (d * 8), 0, (int) (d * 6));
+        return tv;
+    }
+
+    private LinearLayout iconRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        return row;
+    }
+
+    private static void addOption(android.app.Activity a, LinearLayout row, int icon,
+                                  int label, boolean active, Runnable action) {
+        float d = a.getResources().getDisplayMetrics().density;
+        LinearLayout cell = new LinearLayout(a);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(0, (int) (d * 8), 0, (int) (d * 8));
+        cell.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        int tint = active
+                ? com.google.android.material.color.MaterialColors.getColor(a,
+                com.google.android.material.R.attr.colorPrimary, 0xFF6B2FD6)
+                : com.google.android.material.color.MaterialColors.getColor(a,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999);
+
+        android.widget.ImageView iv = new android.widget.ImageView(a);
+        iv.setImageResource(icon);
+        iv.setColorFilter(tint);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                (int) (d * 24), (int) (d * 24));
+        iv.setLayoutParams(ilp);
+        cell.addView(iv);
+
+        TextView tv = new TextView(a);
+        tv.setText(label);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextColor(tint);
+        tv.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = (int) (d * 4);
+        tv.setLayoutParams(tlp);
+        cell.addView(tv);
+
+        cell.setOnClickListener(v -> action.run());
+        row.addView(cell);
     }
 
     // ----------------------------------------------------------- file ops
