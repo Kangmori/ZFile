@@ -41,6 +41,10 @@ public class App extends Application {
 
         installCrashLog();
         Prefs.init(this);
+        com.zfile.app.index.FileIndex.setCached(
+                Prefs.getInt(Prefs.KEY_INDEX_ROWS, 0),
+                Prefs.getInt(Prefs.KEY_INDEX_KB, 0) * 1024L);
+
         applyDynamicColor();
         try {
             com.zfile.app.index.IndexWatcher.start();

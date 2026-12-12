@@ -38,6 +38,7 @@ public class SettingsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_settings);
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setTitle(R.string.settings);
         toolbar.setNavigationOnClickListener(v -> finish());
         container = findViewById(R.id.container);
 
@@ -64,27 +65,36 @@ public class SettingsActivity extends AppCompatActivity {
     private void build() {
         container.removeAllViews();
 
-        addSection(R.string.setting_theme);
+        // ---------------------------------------------------------- interface
+        addSection(R.string.section_ui);
         addRow(getString(R.string.setting_theme), themeLabel(), v -> pickTheme());
-
-        addSection(R.string.setting_language);
         addRow(getString(R.string.setting_language), langLabel(), v -> pickLanguage());
+        addRow(getString(R.string.setting_folder_style), folderStyleLabel(),
+                v -> pickFolderStyle());
+        addRow(getString(R.string.setting_dynamic_color),
+                Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
+                            !Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true));
+                    toast(getString(R.string.setting_dynamic_color));
+                    recreate();
+                });
 
-        addSection(R.string.setting_privilege);
-        addRow(getString(R.string.setting_privilege), privilegeLabel(), v -> pickPrivilege());
-        addRow(getString(R.string.menu_privilege), privilegeState(), v -> refreshPrivilege());
-        if (Privilege.mode() == Privilege.MODE_SHIZUKU) {
-            addRow(getString(R.string.privilege_grant), "", v -> {
-                if (!ShizukuShell.ping()) {
-                    toast(getString(R.string.privilege_state_shizuku_no_binder));
-                    return;
-                }
-                ShizukuShell.request(REQ_SHIZUKU);
-                toast(getString(R.string.privilege_grant));
-            });
-        }
-
-        addSection(R.string.setting_appearance);
+        // ---------------------------------------------------------- files
+        addSection(R.string.section_files);
+        addRow(getString(R.string.setting_view), viewLabel(), v -> pickViewMode());
+        addRow(getString(R.string.setting_sort), sortLabel(), v -> pickSort());
+        addRow(getString(R.string.setting_sort_desc),
+                Prefs.getBool(Prefs.KEY_SORT_DESC, false) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SORT_DESC,
+                            !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
+                    build();
+                });
+        addRow(getString(R.string.setting_show_hidden),
+                Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_HIDDEN,
+                            !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+                    build();
+                });
         addRow(getString(R.string.setting_thumbnails),
                 Prefs.getBool(Prefs.KEY_THUMBS, true) ? "ON" : "OFF", v -> {
                     Prefs.putBool(Prefs.KEY_THUMBS, !Prefs.getBool(Prefs.KEY_THUMBS, true));
@@ -97,18 +107,32 @@ public class SettingsActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_SHOW_CHIP, true));
                     build();
                 });
-        addRow(getString(R.string.setting_folder_style), folderStyleLabel(),
-                v -> pickFolderStyle());
-        addRow(getString(R.string.setting_dynamic_color),
-                Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
-                            !Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true));
-                    toast(getString(R.string.setting_dynamic_color));
-                    recreate();
-                });
-        addSection(R.string.setting_index);
+
+        // ---------------------------------------------------------- permissions
+        addSection(R.string.section_permissions);
+        addRow(getString(R.string.all_files_title),
+                App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
+        addRow(getString(R.string.setting_privilege), privilegeLabel(),
+                v -> pickPrivilege());
+        addRow(getString(R.string.menu_privilege), privilegeState(),
+                v -> refreshPrivilege());
+        if (Privilege.mode() == Privilege.MODE_SHIZUKU) {
+            addRow(getString(R.string.privilege_grant), "", v -> {
+                if (!ShizukuShell.ping()) {
+                    toast(getString(R.string.privilege_state_shizuku_no_binder));
+                    return;
+                }
+                ShizukuShell.request(REQ_SHIZUKU);
+                toast(getString(R.string.privilege_grant));
+            });
+        }
+
+        // ---------------------------------------------------------- index
+        addSection(R.string.section_index);
         addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
-        addRow(getString(R.string.index_rescan), indexAge(), v -> rescanIndex());
+        addRow(getString(R.string.index_last_built), indexAge(), v -> build());
+        addRow(getString(R.string.index_rescan), "", v -> rescanIndex());
+        addRow(getString(R.string.index_rebuild), "", v -> buildIndex());
         addRow(getString(R.string.setting_index_delete), "", v -> askDeleteIndex());
         addRow(getString(R.string.setting_index_all),
                 Prefs.getBool(Prefs.KEY_INDEX_ALL, true) ? "ON" : "OFF", v -> {
@@ -122,24 +146,62 @@ public class SettingsActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_INDEX_AUTO, true));
                     build();
                 });
-        addSection(getString(R.string.all_files_title));
-        addRow(getString(R.string.all_files_title),
-                App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
 
-        addSection(getString(R.string.setting_show_hidden));
-        addRow(getString(R.string.setting_show_hidden),
-                Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false) ? "ON" : "OFF",
-                v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_HIDDEN,
-                            !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
-                    build();
-                });
-
+        // ---------------------------------------------------------- about
         addSection((String) null);
         addRow(getString(R.string.about), "", v ->
                 startActivity(new Intent(this, AboutActivity.class)));
     }
 
+    private String viewLabel() {
+        switch (Prefs.getInt(Prefs.KEY_VIEW_MODE, 0)) {
+            case 1:
+                return getString(R.string.view_compact);
+            case 2:
+                return getString(R.string.view_grid);
+            default:
+                return getString(R.string.view_detail);
+        }
+    }
+
+    private void pickViewMode() {
+        String[] opts = {getString(R.string.view_detail), getString(R.string.view_compact),
+                getString(R.string.view_grid)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_view)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_VIEW_MODE, 0), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_VIEW_MODE, w);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private String sortLabel() {
+        switch (Prefs.getInt(Prefs.KEY_SORT, 0)) {
+            case 1:
+                return getString(R.string.sort_size);
+            case 2:
+                return getString(R.string.sort_date);
+            case 3:
+                return getString(R.string.sort_type);
+            default:
+                return getString(R.string.sort_name);
+        }
+    }
+
+    private void pickSort() {
+        String[] opts = {getString(R.string.sort_name), getString(R.string.sort_size),
+                getString(R.string.sort_date), getString(R.string.sort_type)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_sort)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_SORT, 0), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_SORT, w);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
     private void addSection(Integer titleRes) {
         if (titleRes == null) {
             View spacer = new View(this);

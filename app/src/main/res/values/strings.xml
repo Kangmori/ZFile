@@ -220,4 +220,13 @@
     <string name="index_scope_all">every file</string>
     <string name="index_scope_common">common file types</string>
     <string name="menu_index_desc">Index state and maintenance</string>
+    <string name="section_ui">Interface</string>
+    <string name="section_files">File handling</string>
+    <string name="section_permissions">Permissions</string>
+    <string name="section_index">Index</string>
+    <string name="setting_view">View mode</string>
+    <string name="setting_sort">Sort by</string>
+    <string name="setting_sort_desc">Descending</string>
+    <string name="setting_more">About</string>
+    <string name="index_last_built">Last built</string>
 </resources>

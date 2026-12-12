@@ -220,4 +220,13 @@
     <string name="index_scope_all">全部文件</string>
     <string name="index_scope_common">常见文件</string>
     <string name="menu_index_desc">索引状态与维护</string>
+    <string name="section_ui">用户界面</string>
+    <string name="section_files">文件管理</string>
+    <string name="section_permissions">权限设置</string>
+    <string name="section_index">索引设置</string>
+    <string name="setting_view">显示方式</string>
+    <string name="setting_sort">排列方式</string>
+    <string name="setting_sort_desc">倒序排列</string>
+    <string name="setting_more">关于</string>
+    <string name="index_last_built">上次建立</string>
 </resources>

@@ -193,10 +193,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 int n = com.zfile.app.index.Indexer.runningDirs()
                         + com.zfile.app.index.Indexer.runningFiles();
                 txt.setText(getString(R.string.index_strip, String.valueOf(n)));
-                indexHandler.postDelayed(this, 700);
+                strip.setVisibility(View.VISIBLE);
             } else {
                 strip.setVisibility(View.GONE);
             }
+            // keep watching: a build can start from any other screen
+            indexHandler.postDelayed(this, 700);
         }
     };
 
@@ -217,6 +219,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         indexHandler.removeCallbacks(indexTick);
         indexHandler.post(indexTick);
     }
+
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -267,6 +270,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     @Override
     protected void onResume() {
         super.onResume();
+        indexHandler.removeCallbacks(indexTick);
+        indexHandler.post(indexTick);
         ShizukuBinderState.invalidate();
         Privilege.refresh((ok, detail) -> runOnUiThread(() -> {
             if (currentDir != null) {

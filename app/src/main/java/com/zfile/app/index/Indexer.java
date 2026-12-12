@@ -156,7 +156,11 @@ public final class Indexer {
                     Prefs.putInt(Prefs.KEY_INDEX_AT,
                             (int) (System.currentTimeMillis() / 1000L));
                 }
-                FileIndex.setCached(index().count(), index().sizeBytes());
+                long rows = index().count();
+                long bytes = index().sizeBytes();
+                FileIndex.setCached(rows, bytes);
+                Prefs.putInt(Prefs.KEY_INDEX_ROWS, (int) Math.min(rows, Integer.MAX_VALUE));
+                Prefs.putInt(Prefs.KEY_INDEX_KB, (int) (bytes / 1024));
                 long secs = (System.currentTimeMillis() - startedAt) / 1000L;
                 App.diag("index: done dirs=" + tally[0] + " files=" + tally[1]
                         + " cancelled=" + cancelled + " secs=" + secs
