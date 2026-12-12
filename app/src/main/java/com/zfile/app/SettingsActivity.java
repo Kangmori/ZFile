@@ -109,6 +109,18 @@ public class SettingsActivity extends AppCompatActivity {
         addSection(R.string.setting_index);
         addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
         addRow(getString(R.string.setting_index_delete), "", v -> askDeleteIndex());
+        addRow(getString(R.string.setting_index_all),
+                Prefs.getBool(Prefs.KEY_INDEX_ALL, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_INDEX_ALL,
+                            !Prefs.getBool(Prefs.KEY_INDEX_ALL, true));
+                    build();
+                });
+        addRow(getString(R.string.setting_index_auto),
+                Prefs.getBool(Prefs.KEY_INDEX_AUTO, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_INDEX_AUTO,
+                            !Prefs.getBool(Prefs.KEY_INDEX_AUTO, true));
+                    build();
+                });
         addSection(getString(R.string.all_files_title));
         addRow(getString(R.string.all_files_title),
                 App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
@@ -248,12 +260,16 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private String indexLabel() {
-        long n = com.zfile.app.index.FileIndex.get().count();
+        com.zfile.app.index.FileIndex idx = com.zfile.app.index.FileIndex.get();
+        long n = idx.count();
         if (com.zfile.app.index.Indexer.isRunning()) {
             return getString(R.string.index_running);
         }
-        return n == 0 ? getString(R.string.index_not_built)
-                : getString(R.string.index_built, String.valueOf(n));
+        if (n == 0 || com.zfile.app.index.Indexer.indexedAt() == 0) {
+            return getString(R.string.index_incomplete);
+        }
+        String size = android.text.format.Formatter.formatShortFileSize(this, idx.sizeBytes());
+        return getString(R.string.index_size, n + " 条", size);
     }
 
     private void askBuildIndex() {

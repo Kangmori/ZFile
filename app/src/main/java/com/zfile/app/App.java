@@ -42,6 +42,11 @@ public class App extends Application {
         installCrashLog();
         Prefs.init(this);
         applyDynamicColor();
+        try {
+            com.zfile.app.index.IndexWatcher.start();
+        } catch (Throwable t) {
+            Log.w(TAG, "watcher: " + t);
+        }
         applyTheme();
         applyLanguage();
         diag("app started, sdk=" + Build.VERSION.SDK_INT

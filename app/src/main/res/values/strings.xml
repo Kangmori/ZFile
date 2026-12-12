@@ -194,4 +194,9 @@
     <string name="install_no_privilege">Bundle needs Shizuku, and the system installer only takes a plain .apk</string>
     <string name="setting_index_delete">Delete index</string>
     <string name="index_deleted">Index removed</string>
+    <string name="setting_index_all">Index every file</string>
+    <string name="index_size">%1$s · %2$s</string>
+    <string name="setting_index_auto">Build index on launch</string>
+    <string name="index_rebuild_hint">Index keeps itself up to date for common folders; rebuild after bulk changes.</string>
+    <string name="index_incomplete">Incomplete — build again</string>
 </resources>

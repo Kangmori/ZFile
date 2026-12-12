@@ -131,6 +131,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         // warm up the native 7-Zip backend (extract + chmod + version probe)
         Privilege.pool().execute(Native7z::available);
         App.applySystemBarAppearance(this);
+        if (getIntent() != null && getIntent().getBooleanExtra("rebuild_index", false)) {
+            com.zfile.app.index.Indexer.deleteIndex();
+            com.zfile.app.index.Indexer.build(null, null);
+        } else {
+            com.zfile.app.index.Indexer.maybeAutoBuild();
+        }
 
         applyInsets();
 

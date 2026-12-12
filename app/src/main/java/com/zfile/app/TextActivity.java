@@ -174,6 +174,7 @@ public class TextActivity extends AppCompatActivity {
                 if (ferr == null) {
                     loadedText = text;
                     dirty = false;
+                    com.zfile.app.index.Indexer.updatePath(path);
                     updateStatus();
                     toast(getString(R.string.editor_saved));
                 } else {

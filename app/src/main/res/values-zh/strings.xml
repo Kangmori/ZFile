@@ -194,4 +194,9 @@
     <string name="install_no_privilege">分卷包需要 Shizuku，系统安装器只接受普通 .apk</string>
     <string name="setting_index_delete">删除索引</string>
     <string name="index_deleted">索引已删除</string>
+    <string name="setting_index_all">索引全部文件</string>
+    <string name="index_size">%1$s · %2$s</string>
+    <string name="setting_index_auto">启动时自动建立索引</string>
+    <string name="index_rebuild_hint">常见目录会自动更新；大批量变动后建议重建。</string>
+    <string name="index_incomplete">未完成——请重建</string>
 </resources>

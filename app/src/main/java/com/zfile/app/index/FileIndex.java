@@ -104,6 +104,24 @@ public final class FileIndex extends SQLiteOpenHelper {
         }
     }
 
+    /** On-disk size of the database, or 0 when it cannot be measured. */
+    public long sizeBytes() {
+        try {
+            return new java.io.File(getReadableDatabase().getPath()).length();
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** Remove a path and everything below it. */
+    public void removeTree(String path) {
+        try {
+            getWritableDatabase().delete("t", "path=? OR path LIKE ?",
+                    new String[]{path, path + "/%"});
+        } catch (Throwable ignored) {
+        }
+    }
+
     // ------------------------------------------------------------------- read
 
     public List<FileItem> search(String query, int limit) {
