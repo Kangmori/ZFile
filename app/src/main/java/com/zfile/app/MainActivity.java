@@ -92,7 +92,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         emptyView = findViewById(R.id.empty);
         list = findViewById(R.id.list);
         fab = findViewById(R.id.fab);
-        progress = findViewById(R.id.progress);
+        progress = findViewById(R.id.statusBarProgress);
 
         toolbar.inflateMenu(R.menu.main);
         toolbar.setOnMenuItemClickListener(this::onMenu);
@@ -128,6 +128,22 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             if (clip.isEmpty()) {
                 return false;
             }
+            long bytes = 0;
+            for (String p : clip) {
+                bytes += sizeOf(p);
+            }
+            int threshold = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
+            if (threshold > 0 && bytes > threshold * 1024L * 1024L) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.compress_here)
+                        .setMessage(getString(R.string.zip_confirm,
+                                android.text.format.Formatter.formatShortFileSize(this,
+                                        bytes)))
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.ok, (d, w) -> compressClipHere())
+                        .show();
+                return true;
+            }
             compressClipHere();
             return true;
         });
@@ -161,7 +177,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         } else {
             com.zfile.app.index.IndexService.startIfEmpty(this);
         }
-        startIndexStrip();
+        indexHandler.post(indexTick);
         String preset = getIntent() == null ? null : getIntent().getStringExtra("search");
         if (preset != null && !preset.isEmpty()) {
             Intent s = new Intent(this, SearchActivity.class);
@@ -204,46 +220,15 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private final android.os.Handler indexHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
 
+    /** Everything dynamic shows up in the status bar: transfers, indexing, clipboard. */
     private final Runnable indexTick = new Runnable() {
         @Override
         public void run() {
-            View strip = findViewById(R.id.indexStrip);
-            if (strip == null) {
-                return;
-            }
-            if (com.zfile.app.index.Indexer.isRunning()) {
-                strip.setVisibility(View.VISIBLE);
-                TextView txt = findViewById(R.id.indexStripText);
-                int n = com.zfile.app.index.Indexer.runningDirs()
-                        + com.zfile.app.index.Indexer.runningFiles();
-                txt.setText(getString(R.string.index_strip, String.valueOf(n)));
-                strip.setVisibility(View.VISIBLE);
-            } else {
-                strip.setVisibility(View.GONE);
-            }
-            // keep watching: a build can start from any other screen
-            indexHandler.postDelayed(this, 700);
+            updateStatusBar();
+            indexHandler.postDelayed(this, 500);
         }
     };
-
-    private void startIndexStrip() {
-        View strip = findViewById(R.id.indexStrip);
-        if (strip == null) {
-            return;
-        }
-        View cancelBtn = findViewById(R.id.indexStripCancel);
-        if (cancelBtn != null) {
-            cancelBtn.setOnClickListener(v -> {
-                startService(new Intent(this,
-                        com.zfile.app.index.IndexService.class)
-                        .setAction(com.zfile.app.index.IndexService.ACTION_CANCEL));
-                indexHandler.postDelayed(indexTick, 400);
-            });
-        }
-        indexHandler.removeCallbacks(indexTick);
-        indexHandler.post(indexTick);
-    }
-
+;
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -1137,6 +1122,21 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
      * Long press on the FAB: pack the clipboard into <first item>.zip right here, at the
      * fastest level. No dialog, no options — that is the whole point of the gesture.
      */
+    /** Recursive size of a path, using the same routing as the browser. */
+    private static long sizeOf(String path) {
+        File f = new File(path);
+        if (!f.exists()) {
+            return 0;
+        }
+        if (f.isFile()) {
+            return f.length();
+        }
+        long total = 0;
+        for (FileItem item : Fs.list(f, false)) {
+            total += item.dir ? sizeOf(item.path) : item.size;
+        }
+        return total;
+    }
     private void compressClipHere() {
         if (clip.isEmpty() || currentDir == null) {
             return;
@@ -1163,7 +1163,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             try {
                 ArchiveEngine.Progress cb = (pct, nm) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true));
-                ArchiveEngine.createArchive(files, target, "zip", 1, null, false, cb);
+                ArchiveEngine.createArchive(files, target, fmt, 1, null, false, cb);
                 runOnUiThread(() -> {
                     stopBusy();
                     toast(getString(R.string.compressed, target.getName()));
@@ -1190,7 +1190,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         askCompress(targets);
     }
 
-    private static final int CLIP_PREVIEW = 5;
+    /** Rows listed per expanded folder; the value comes from settings. */
+    private int clipPreview() {
+        return Math.max(1, Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5));
+    }
 
     /**
      * Clipboard panel: one row per pending item. A folder expands on a tap of the whole
@@ -1340,12 +1343,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 }
                 int shown = 0;
                 for (FileItem kid : kids) {
-                    if (shown++ >= CLIP_PREVIEW) {
+                    if (shown++ >= clipPreview()) {
                         break;
                     }
                     group.addView(buildClipRow(kid.path, depth, true));
                 }
-                if (kids.size() > CLIP_PREVIEW) {
+                if (kids.size() > clipPreview()) {
                     group.addView(noteRow(R.string.clip_more, kids.size()));
                 }
             });
@@ -1385,14 +1388,50 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             fab.setContentDescription(getString(pending
                     ? R.string.clipboard_title : R.string.fab_new));
         }
-        updateClipStrip();
+        updateStatusBar();
     }
 
-    /** Pending clipboard size, shown in the small strip under the toolbar. */
-    private void updateClipStrip() {
-        View strip = findViewById(R.id.clipStrip);
-        TextView text = findViewById(R.id.clipStripText);
-        if (strip == null || text == null) {
+    private boolean busy;
+    private String busyLabel;
+
+    /**
+     * The one status bar under the breadcrumb. Priority: an operation in flight, then a
+     * running index build, then whatever waits in the clipboard.
+     */
+    private void updateStatusBar() {
+        View bar = findViewById(R.id.statusBar);
+        TextView text = findViewById(R.id.statusBarText);
+        TextView a1 = findViewById(R.id.statusBarAction1);
+        TextView a2 = findViewById(R.id.statusBarAction2);
+        if (bar == null || text == null) {
+            return;
+        }
+        a1.setVisibility(View.GONE);
+        a2.setVisibility(View.GONE);
+        a1.setOnClickListener(null);
+        a2.setOnClickListener(null);
+
+        if (busy) {
+            bar.setVisibility(View.VISIBLE);
+            text.setText(busyLabel == null ? getString(R.string.loading) : busyLabel);
+            return;
+        }
+
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            int done = com.zfile.app.index.Indexer.runningDirs()
+                    + com.zfile.app.index.Indexer.runningFiles();
+            bar.setVisibility(View.VISIBLE);
+            text.setText(getString(R.string.index_strip, String.valueOf(done)));
+            a1.setVisibility(View.VISIBLE);
+            a1.setText(R.string.cancel);
+            a1.setOnClickListener(v -> startService(new Intent(this,
+                    com.zfile.app.index.IndexService.class)
+                    .setAction(com.zfile.app.index.IndexService.ACTION_CANCEL)));
+            return;
+        }
+
+        if (clip.isEmpty()) {
+            bar.setVisibility(View.GONE);
             return;
         }
         int files = 0;
@@ -1404,25 +1443,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 files++;
             }
         }
-        if (clip.isEmpty()) {
-            strip.setVisibility(View.GONE);
-            return;
-        }
-        strip.setVisibility(View.VISIBLE);
+        bar.setVisibility(View.VISIBLE);
         text.setText(getString(R.string.clip_count, files, dirs));
-        View paste = findViewById(R.id.clipStripPaste);
-        if (paste != null) {
-            paste.setOnClickListener(v -> doPaste());
-        }
-        View clear = findViewById(R.id.clipStripClear);
-        if (clear != null) {
-            clear.setOnClickListener(v -> {
-                clip.clear();
-                clipCut = false;
-                updateFab();
-            });
-        }
+        a1.setVisibility(View.VISIBLE);
+        a1.setText(R.string.menu_paste_short);
+        a1.setOnClickListener(v -> doPaste());
+        a2.setVisibility(View.VISIBLE);
+        a2.setText(R.string.clipboard_clear);
+        a2.setOnClickListener(v -> {
+            clip.clear();
+            clipCut = false;
+            updateFab();
+        });
     }
+
     private void promptJump() {
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -1714,14 +1748,27 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void startBusy() {
+        startBusy(getString(R.string.loading));
+    }
+
+    private void startBusy(String label) {
+        busy = true;
+        busyLabel = label;
         progress.setVisibility(View.VISIBLE);
         progress.setIndeterminate(true);
+        updateStatusBar();
     }
 
     private void stopBusy() {
+        busy = false;
+        busyLabel = null;
         progress.setVisibility(View.GONE);
         progress.setIndeterminate(false);
+        updateStatusBar();
     }
+
+
+
 
     private void doPaste() {
         if (clip.isEmpty() || currentDir == null) {

@@ -160,6 +160,15 @@ public class SettingsSectionActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_SHOW_SIZE, true));
                     build();
                 });
+        addRow(getString(R.string.setting_clip_expand),
+                String.valueOf(Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5)),
+                v -> pickClipExpand());
+        addRow(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
+                v -> pickZipConfirm());
+        addRow(getString(R.string.setting_default_format),
+                Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(
+                        java.util.Locale.ROOT),
+                v -> pickDefaultFormat());
 
                 break;
             case SECTION_PERMISSIONS:
@@ -216,6 +225,66 @@ public class SettingsSectionActivity extends AppCompatActivity {
         build();
     }
 
+    private void pickClipExpand() {
+        final int[] values = {3, 5, 10, 20};
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = String.valueOf(values[i]);
+        }
+        int current = Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5);
+        int checked = 1;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_clip_expand)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_CLIP_EXPAND, values[w]);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private String zipConfirmLabel() {
+        int mb = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
+        return mb <= 0 ? getString(R.string.no_confirm) : mb + " MB";
+    }
+
+    private void pickZipConfirm() {
+        final int[] values = {0, 100, 500, 1024};
+        String[] labels = {getString(R.string.no_confirm), "100 MB", "500 MB", "1 GB"};
+        int current = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
+        int checked = 1;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_zip_confirm)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_ZIP_CONFIRM_MB, values[w]);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private void pickDefaultFormat() {
+        String[] labels = {"ZIP", "7Z"};
+        String current = Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_default_format)
+                .setSingleChoiceItems(labels, "7z".equals(current) ? 1 : 0, (d, w) -> {
+                    Prefs.putString(Prefs.KEY_DEFAULT_FORMAT, w == 1 ? "7z" : "zip");
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
     private String viewLabel() {
         switch (Prefs.getInt(Prefs.KEY_VIEW_MODE, 0)) {
             case 1:

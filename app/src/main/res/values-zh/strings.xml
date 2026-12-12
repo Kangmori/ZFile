@@ -266,4 +266,9 @@
     <string name="clip_first_n">仅列出前 %1$d 项</string>
     <string name="clip_more">共 %1$d 项</string>
     <string name="menu_paste_short">粘贴</string>
+    <string name="zip_confirm">把 %1$s 打包成 zip 放到当前目录？</string>
+    <string name="setting_clip_expand">剪贴板展开条数</string>
+    <string name="setting_zip_confirm">长按压缩超过此大小先确认</string>
+    <string name="setting_default_format">默认压缩格式</string>
+    <string name="no_confirm">从不询问</string>
 </resources>

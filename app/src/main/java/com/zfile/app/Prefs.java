@@ -29,6 +29,9 @@ public final class Prefs {
     public static final String KEY_INDEX_KB = "index_kb";
     public static final String KEY_INDEX_ALL = "index_all";
     public static final String KEY_INDEX_AUTO = "index_auto";
+    public static final String KEY_CLIP_EXPAND = "clip_expand";
+    public static final String KEY_ZIP_CONFIRM_MB = "zip_confirm_mb";
+    public static final String KEY_DEFAULT_FORMAT = "default_format";
     public static final String KEY_SEARCH_ENGINE = "search_engine";
 
     private static SharedPreferences sp;

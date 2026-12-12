@@ -266,4 +266,9 @@
     <string name="clip_first_n">Only the first %1$d entries are listed</string>
     <string name="clip_more">%1$d in total</string>
     <string name="menu_paste_short">Paste</string>
+    <string name="zip_confirm">Pack %1$s into a zip here?</string>
+    <string name="setting_clip_expand">Clipboard preview rows</string>
+    <string name="setting_zip_confirm">Confirm long-press zip above</string>
+    <string name="setting_default_format">Default archive format</string>
+    <string name="no_confirm">never ask</string>
 </resources>
