@@ -132,4 +132,12 @@
     <string name="clear">清空</string>
     <string name="opening">正在打开…</string>
     <string name="not_archive">不是压缩包</string>
-</resources>
+    <string name="setting_thumbnails">缩略图</string>
+    <string name="setting_chip">文件类型色块</string>
+    <string name="setting_folder_style">文件夹图标风格</string>
+    <string name="folder_filled">实心</string>
+    <string name="folder_outline">线性</string>
+    <string name="folder_duotone">双色</string>
+    <string name="setting_dynamic_color">动态取色（Android 12+）</string>
+    <string name="setting_appearance">外观</string>
+    <string name="opening_entry">正在解出 %1$s…</string></resources>

@@ -218,7 +218,9 @@ public class ArchiveActivity extends AppCompatActivity {
             return;
         }
         progress.setVisibility(View.VISIBLE);
-        progress.setIndeterminate(true);
+        progress.setIndeterminate(false);
+        progress.setProgressCompat(0, false);
+        subtitle.setText(getString(R.string.opening_entry, e.name));
         final ArchiveEngine.Entry entry = e;
         Privilege.pool().execute(() -> {
             File out = null;
@@ -231,7 +233,8 @@ public class ArchiveActivity extends AppCompatActivity {
                 Set<String> only = new HashSet<>();
                 only.add(entry.name);
                 ArchiveEngine.extract(archive, cache, ArchiveEngine.Overwrite.OVERWRITE,
-                        null, only, null);
+                        null, only, (pct, name) ->
+                                runOnUiThread(() -> progress.setProgressCompat(pct, true)));
                 out = new File(cache, entry.name);
                 if (!out.exists()) {
                     error = getString(R.string.toast_failed, entry.name);
@@ -245,6 +248,9 @@ public class ArchiveActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 progress.setVisibility(View.GONE);
                 progress.setIndeterminate(false);
+                subtitle.setText(getString(R.string.archive_entries, entries.size(),
+                        Formatter.formatShortFileSize(this,
+                                ArchiveEngine.totalVolumeSize(archive))));
                 if (fout == null) {
                     Toast.makeText(this, ferr, Toast.LENGTH_LONG).show();
                     return;

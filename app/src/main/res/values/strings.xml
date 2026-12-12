@@ -132,4 +132,12 @@
     <string name="clear">Clear</string>
     <string name="opening">Opening…</string>
     <string name="not_archive">Not an archive</string>
-</resources>
+    <string name="setting_thumbnails">Thumbnails</string>
+    <string name="setting_chip">File type badges</string>
+    <string name="setting_folder_style">Folder icon style</string>
+    <string name="folder_filled">Filled</string>
+    <string name="folder_outline">Outline</string>
+    <string name="folder_duotone">Duotone</string>
+    <string name="setting_dynamic_color">Dynamic colour (Android 12+)</string>
+    <string name="setting_appearance">Appearance</string>
+    <string name="opening_entry">Extracting %1$s…</string></resources>

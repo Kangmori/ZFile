@@ -41,6 +41,7 @@ public class App extends Application {
 
         installCrashLog();
         Prefs.init(this);
+        applyDynamicColor();
         applyTheme();
         applyLanguage();
         diag("app started, sdk=" + Build.VERSION.SDK_INT
@@ -89,6 +90,19 @@ public class App extends Application {
         return true;
     }
 
+
+    /** Material You accent colouring, opt-out in settings. */
+    void applyDynamicColor() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true)) {
+                com.google.android.material.color.DynamicColors
+                        .applyToActivitiesIfAvailable(this);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "dynamic colour unavailable: " + t);
+        }
+    }
     void applyTheme() {
         int mode = Prefs.getInt(Prefs.KEY_THEME, 0);
         switch (mode) {

@@ -84,6 +84,28 @@ public class SettingsActivity extends AppCompatActivity {
             });
         }
 
+        addSection(R.string.setting_appearance);
+        addRow(getString(R.string.setting_thumbnails),
+                Prefs.getBool(Prefs.KEY_THUMBS, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_THUMBS, !Prefs.getBool(Prefs.KEY_THUMBS, true));
+                    com.zfile.app.media.Thumbs.clear();
+                    build();
+                });
+        addRow(getString(R.string.setting_chip),
+                Prefs.getBool(Prefs.KEY_SHOW_CHIP, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_CHIP,
+                            !Prefs.getBool(Prefs.KEY_SHOW_CHIP, true));
+                    build();
+                });
+        addRow(getString(R.string.setting_folder_style), folderStyleLabel(),
+                v -> pickFolderStyle());
+        addRow(getString(R.string.setting_dynamic_color),
+                Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
+                            !Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true));
+                    toast(getString(R.string.setting_dynamic_color));
+                    recreate();
+                });
         addSection(getString(R.string.all_files_title));
         addRow(getString(R.string.all_files_title),
                 App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
@@ -209,6 +231,30 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    private String folderStyleLabel() {
+        switch (Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0)) {
+            case 1:
+                return getString(R.string.folder_outline);
+            case 2:
+                return getString(R.string.folder_duotone);
+            default:
+                return getString(R.string.folder_filled);
+        }
+    }
+
+    private void pickFolderStyle() {
+        String[] opts = {getString(R.string.folder_filled),
+                getString(R.string.folder_outline),
+                getString(R.string.folder_duotone)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_folder_style)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_FOLDER_STYLE, w);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
     private void pickTheme() {
         String[] opts = {getString(R.string.theme_system), getString(R.string.theme_light),
                 getString(R.string.theme_dark)};

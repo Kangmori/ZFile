@@ -1,5 +1,6 @@
 package com.zfile.app;
 
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.format.Formatter;
@@ -11,6 +12,8 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+
+import com.zfile.app.media.Thumbs;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -134,12 +137,38 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     public void onBindViewHolder(@NonNull VH h, int position) {
         FileItem item = items.get(position);
         h.name.setText(item.name);
+        h.itemView.setTag(R.id.tag_path, item.path);
+        h.icon.setImageDrawable(null);
+        h.icon.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        h.icon.setBackground(null);
+
+        boolean thumbs = Prefs.getBool(Prefs.KEY_THUMBS, true);
+        boolean chipOn = Prefs.getBool(Prefs.KEY_SHOW_CHIP, true);
 
         if (item.dir) {
             h.icon.setVisibility(View.VISIBLE);
             h.chip.setVisibility(View.GONE);
-            h.icon.setImageResource(R.drawable.ic_folder);
-        } else {
+            h.icon.setImageResource(folderIconRes());
+        } else if (thumbs && Thumbs.supported(item.name)) {
+            h.icon.setVisibility(View.VISIBLE);
+            h.chip.setVisibility(View.GONE);
+            Bitmap cached = Thumbs.cached(item.path);
+            if (cached != null) {
+                showThumb(h, cached);
+            } else {
+                h.icon.setImageResource(R.drawable.ic_file);
+                final int px = Math.round(
+                        h.itemView.getResources().getDisplayMetrics().density
+                                * (grid ? 40 : 30));
+                final FileItem request = item;
+                Thumbs.request(item.path, px, (path, bmp) -> {
+                    Object tag = h.itemView.getTag(R.id.tag_path);
+                    if (bmp != null && path.equals(tag)) {
+                        showThumb(h, bmp);
+                    }
+                });
+            }
+        } else if (chipOn) {
             h.icon.setVisibility(View.GONE);
             h.chip.setVisibility(View.VISIBLE);
             String ext = extensionOf(item.name);
@@ -148,6 +177,10 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             bg.setCornerRadius(h.itemView.getResources().getDisplayMetrics().density * 4);
             bg.setColor(colorFor(ext));
             h.chip.setBackground(bg);
+        } else {
+            h.icon.setVisibility(View.VISIBLE);
+            h.chip.setVisibility(View.GONE);
+            h.icon.setImageResource(R.drawable.ic_file);
         }
 
         if (grid) {
@@ -179,6 +212,30 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     @Override
     public int getItemCount() {
         return items.size();
+    }
+
+
+    private void showThumb(VH h, Bitmap bmp) {
+        float d = h.itemView.getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(d * 5);
+        bg.setColor(0x22808080);
+        h.icon.setBackground(bg);
+        h.icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        h.icon.setImageBitmap(bmp);
+        h.icon.setVisibility(View.VISIBLE);
+        h.chip.setVisibility(View.GONE);
+    }
+
+    private static int folderIconRes() {
+        switch (Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0)) {
+            case 1:
+                return R.drawable.ic_folder_outline;
+            case 2:
+                return R.drawable.ic_folder_duotone;
+            default:
+                return R.drawable.ic_folder;
+        }
     }
 
     private static String extensionOf(String name) {

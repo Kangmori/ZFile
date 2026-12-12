@@ -16,6 +16,10 @@ public final class Prefs {
     public static final String KEY_ALLFILES_ASKED = "allfiles_asked";
     public static final String KEY_BOOKMARKS = "bookmarks";
     public static final String KEY_RECENT = "recent";
+    public static final String KEY_THUMBS = "thumbnails";
+    public static final String KEY_FOLDER_STYLE = "folder_style";
+    public static final String KEY_SHOW_CHIP = "show_chip";
+    public static final String KEY_DYNAMIC_COLOR = "dynamic_color";
 
     private static SharedPreferences sp;
 
