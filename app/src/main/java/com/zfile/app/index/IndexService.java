@@ -58,6 +58,9 @@ public class IndexService extends Service {
 
     private static void start(Context ctx, String action) {
         if (Indexer.isRunning()) {
+            // one build at a time: a second request would only fight for the database
+            android.widget.Toast.makeText(ctx, R.string.index_busy,
+                    android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         try {

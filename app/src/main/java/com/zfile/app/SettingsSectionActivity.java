@@ -663,12 +663,20 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private void buildIndex() {
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            toast(getString(R.string.index_busy));
+            return;
+        }
         com.zfile.app.index.IndexService.startRebuild(this);
         toast(getString(R.string.index_running));
         build();
     }
 
     private void rescanIndex() {
+        if (com.zfile.app.index.Indexer.isRunning()) {
+            toast(getString(R.string.index_busy));
+            return;
+        }
         com.zfile.app.index.IndexService.startRescan(this);
         toast(getString(R.string.index_running));
         build();

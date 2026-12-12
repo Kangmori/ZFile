@@ -1428,8 +1428,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 return;
             }
             label.setVisibility(View.VISIBLE);
-            label.setText(getString(R.string.disk_text,
-                    fmtSize(total - free), fmtSize(free), fmtSize(total)));
+            label.setText(getString(R.string.disk_text, fmtSize(free), fmtSize(total)));
         } catch (Throwable e) {
             label.setVisibility(View.GONE);
         }

@@ -295,4 +295,6 @@
     <string name="busy_leave_msg">Leave this screen and abort it?</string>
     <string name="pull_hold_progress">Keep holding… %1$s s</string>
     <string name="pull_index_ready">Release to refresh the index</string>
-    <string name="disk_text">%1$s used | %2$s free | %3$s total</string></resources>
+    <string name="disk_text">%1$s free / %2$s</string>
+    <string name="index_busy">Index is building, please wait</string>
+</resources>

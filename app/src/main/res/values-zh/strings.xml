@@ -295,4 +295,6 @@
     <string name="busy_leave_msg">要离开并中止这次操作吗？</string>
     <string name="pull_hold_progress">继续保持… %1$s 秒</string>
     <string name="pull_index_ready">松开更新索引</string>
-    <string name="disk_text">%1$s 已用 | %2$s 可用 | %3$s 总计</string></resources>
+    <string name="disk_text">%1$s 可用 / %2$s</string>
+    <string name="index_busy">正在建立索引，请稍候</string>
+</resources>
