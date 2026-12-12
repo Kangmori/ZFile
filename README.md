@@ -1,228 +1,214 @@
 # ZFile
 
-A small, modern Android file manager and archive tool, built from scratch for **Android 17 (API 37)**.
+[English](README.en.md) | **简体中文**
 
-ZFile is a clean-room rewrite inspired by the workflow of classic Android archive managers:
-object-first file operations, a bottom favourites strip, and every archive format handled by a
-real 7-Zip engine rather than a toy zip library.
+面向 **Android 17（API 37）** 从零编写的文件管理器与压缩工具。
 
 - **minSdk 24 · targetSdk 37 · compileSdk 37 · arm64-v8a**
-- Zero Kotlin, zero Compose — plain Java + the View system, so the APK stays small and cold start stays fast.
-- **Bring your own privilege**: no root required, Shizuku supported through the official SDK.
+- 没有 Kotlin、没有 Compose——纯 Java + View 体系，APK 小、冷启动快
+- **自带权限后端**：不需要 root，支持官方 Shizuku SDK
 
 ---
 
-## Features
+## 功能
 
-### File browser
+### 文件浏览
 
 | | |
 |---|---|
-| Navigation | Up arrow, system back, clickable breadcrumb, jump-to-path, storage list (internal / SD / `/` / `/data` · `/system` when privileged) |
-| Gestures | **Tap row** = open · **Tap icon** = multi-select · **Long press** = operation sheet for that item |
-| Selection | Bottom action bar: copy / cut / delete / rename / more (select all, invert, properties, extract, open with) |
-| Views | Detailed / compact / grid, extension-coloured badges, sort by name / size / date / type, hidden-file toggle |
-| Folder rows | show how many children they hold, or `empty` |
-| Bookmarks | Bottom favourites strip plus a recent-folders chip |
-| Thumbnails | Images, video first frames and APK icons, with an in-memory LRU cache |
+| 导航 | 上级箭头、系统返回、可点击面包屑、跳转到路径、存储列表（内置 / SD 卡 / `/` / `/data` · `/system` 视权限而定） |
+| 手势 | **点整行** = 打开 · **点图标** = 多选 · **长按** = 该项的操作面板 |
+| 选择 | 底部操作栏：复制 / 剪切 / 删除 / 重命名 / 更多（全选、反选、属性、解压、打开方式） |
+| 视图 | 详细 / 紧凑 / 网格，扩展名色块，按名称 / 大小 / 日期 / 类型排序，隐藏文件开关 |
+| 文件夹行 | 显示子项数量，空目录显示「空的」 |
+| 收藏 | 底部收藏胶囊 + 最近访问 |
+| 缩略图 | 图片、视频首帧、APK 图标，内存 LRU 缓存 |
 
-### Out-of-sandbox paths
+### 沙箱外路径
 
-`/Android/data`, `/Android/obb`, `/data`, `/system` are invisible to plain `java.io` even with
-`MANAGE_EXTERNAL_STORAGE`. ZFile routes those paths through a privileged shell when one is available,
-and tells you plainly when it is not, instead of pretending the folder is empty.
+`/Android/data`、`/Android/obb`、`/data`、`/system` 即使有 `MANAGE_EXTERNAL_STORAGE` 也读不到。
+有可用提权时 ZFile 走特权 shell 读写这些路径；没有时明确告知，而不是假装目录是空的。
 
-### Archives
+### 压缩
 
-| Format | Read | Write | Notes |
+| 格式 | 解压 | 压缩 | 说明 |
 |---|---|---|---|
-| 7z | ✅ | ✅ | native 7-Zip, AES password, `-mhe` file-name encryption |
-| zip / jar / apk / epub | ✅ | ✅ | streaming + AES via zip4j |
-| rar / rar5, incl. multi-volume | ✅ | — | native 7-Zip |
-| tar, tar.gz/bz2/xz/lz4/zst | ✅ | tar only | |
-| gz / bz2 / xz / lz4 / zst | ✅ | gz/bz2/xz write | single-stream |
-| ar / deb, cpio | ✅ | — | |
+| 7z | ✅ | ✅ | 原生 7-Zip，AES 密码，`-mhe` 文件名加密 |
+| zip / jar / apk / epub | ✅ | ✅ | 流式 + zip4j 的 AES |
+| rar / rar5，含分卷 | ✅ | — | 原生 7-Zip |
+| tar、tar.gz/bz2/xz/lz4/zst | ✅ | 仅 tar | |
+| gz / bz2 / xz / lz4 / zst | ✅ | gz/bz2/xz 可写 | 单文件流 |
+| ar / deb、cpio | ✅ | — | |
 
-- Preview an archive before extracting; dive into a nested archive by tapping it.
-- Selective extraction (pick entries), extract to the current folder or a named subfolder,
-  skip/overwrite policy, password prompt on demand.
-- Opening a single entry reports determinate progress while it is unpacked to the cache.
-- All extraction paths go through a canonical-path guard against zip-slip.
+- 先预览再解压；压缩包里的压缩包可以直接点进去
+- 选择性解压（挑条目）、解到当前目录或指定子目录、跳过/覆盖策略、需要时再问密码
+- 打开包内单个条目时有确定进度
+- 解压路径统一做 canonical 校验，防 zip-slip
 
-### Search
+### 搜索
 
-Three engines, cycled with the first chip:
+三种引擎，点第一个胶囊循环：
 
-| Engine | What it uses | Coverage | Speed |
+| 引擎 | 用的东西 | 覆盖 | 实测 |
 |---|---|---|---|
-| 🗂 **Local index** | ZFile's own SQLite + FTS4 index | everything the shell can see, including `Android/data` | 5–9 ms |
-| ⚡ **System media index** | MediaStore | whatever the platform indexed | instant |
-| 🐢 **Filesystem walk** | live traversal | always current, no setup | seconds |
+| 🗂 **本地索引** | 自建 SQLite + FTS4 | 全盘，含 `Android/data` 这类私有目录 | 5–9 ms |
+| ⚡ **系统媒体索引** | MediaStore | 系统索引过的文件 | 毫秒 |
+| 🐢 **遍历磁盘** | 实时遍历 | 永远最新，不用建库 | 秒级 |
 
-- Results stream in while the walk runs; leaving the screen or editing the query cancels it immediately.
-- Type filters (folders / apk / archives / media / documents) are chips, not menu entries.
-- The status line tells you how old the index is, e.g. `index updated 3 h ago`.
+- 边扫边出结果；改查询或离开页面立刻停止
+- 类型胶囊：文件夹 / APK / 压缩包 / 图片视频 / 文档
+- 状态行显示索引年龄：`索引更新于 3 小时前`
 
-### Index
+### 索引
 
-The index is a flat SQLite table plus an FTS4 index, keyed by the same id:
+一张元数据表加一张 FTS4 表，用同一个 id 关联：
 
 ```
 t   (id, path, name, lname, dir, size, mtime, gen)
-fts (tok)                       -- contentless, tokens = name + CJK bigrams
+fts (tok)                    -- 内容表，token = 文件名 + 中文二元组
 ```
 
-- **Tokens** are the raw name plus character bigrams of every CJK run: `unicode61` folds a whole
-  Han run into one token, which would make any mid-name search on a Chinese filename fail.
-- **Queries** build an FTS expression — ASCII terms become prefixes, CJK terms become bigram
-  phrases — and fall back to `LIKE` when nothing matched, so odd fragments still work.
-- **Two maintenance operations**, deliberately different: a *rebuild* empties the table first,
-  a *refresh* upserts in place and sweeps rows that were not seen (the old index stays queryable
-  the whole time).
-- **Incremental updates** come from a bounded set of `FileObserver`s (roots, hot folders and
-  downloader package folders, capped at 120 watchers, debounced and batched).
-- Builds run in a foreground service with a progress notification, on one background-priority
-  thread, committing every 2000 rows, with the tree walked in per-directory chunks so no single
-  `find` result is ever held in memory.
+- **中文能搜到**：`unicode61` 会把整串汉字当一个 token，所以额外写入二元组
+  （`王子维课表` → `王子 子维 维课 课表`），查「课表」即可命中
+- **查询**：ASCII 走前缀、中文走二元组短语，零命中时退回 `LIKE` 兜底
+- **三种维护方式**：增量（FileObserver，秒级）、刷新（原地 upsert 并清理消失项，期间可查）、
+  重建（清空重来）
+- **前台服务**：建库有进度通知、可取消，切后台也不会被杀
+- **实测**：15 604 目录 + 68 774 文件 → **71 261 行**，**56 秒**，**39 MB**
+- 单线程、后台优先级、按目录分块遍历、每 2000 行提交一次事务
 
-Measured on a real device: **15 604 directories + 68 774 files → 71 261 rows, 56 s, 39 MB**,
-queries 5–9 ms.
+### 文本编辑器
 
-### Text editor
+点 `.txt .md .json .py .sh .java …`（60+ 扩展名，也支持 `Makefile`、`hosts` 这类无扩展名文件）
+直接进编辑器：等宽字体、换行开关、实时字节数/行数、未保存标记与放弃确认。
+写不进的路径自动走提权 shell 落盘。
 
-Tapping a text, script or code file opens it in a built-in editor: monospace, wrap toggle,
-live size/line count, dirty marker, discard prompt. Saves go through `java.io`, and fall back to a
-base64 pipe over the privileged shell for paths the sandbox cannot write.
+### 安装包
 
-### Package install
+`.apk` 可选系统安装器或 **Shizuku 静默安装**（含允许降级）；`.apks` / `.xapk` / `.apkm`
+自动解包后 `pm install-multiple`。
 
-`.apk` opens a chooser: system installer, or silent install through the privileged shell
-(with an allow-downgrade variant). `.apks` / `.xapk` / `.apkm` bundles are unpacked and installed
-with `pm install-multiple`.
+### 外观
 
-### Appearance
+缩略图开关、类型色块开关、三种文件夹图标（实心 / 线性 / 双色）、Material You 动态取色、
+浅色/深色/跟随系统、中英双语。
 
-Thumbnails on/off, file-type badges on/off, three folder icon styles (filled / outline / duotone),
-Material You dynamic colour, light/dark/system theme, English and Simplified Chinese.
+### 权限后端
 
-### Privilege
+在设置里三选一：
 
-Three backends, chosen in settings:
-
-1. **None** — app sandbox only.
-2. **Root** — `su`, probed with `su -c id`.
-3. **Shizuku** — the official `dev.rikka.shizuku:api` / `:provider` / `:aidl` SDK.
-   The binder is the only source of truth: `Shizuku.pingBinder()` + `Shizuku.checkSelfPermission()`,
-   and commands run through `IShizukuService.newProcess(...)` behind `ShizukuBinderWrapper`.
-   No hand-written Parcel transactions, no package-name allow-list gating the feature.
+1. **无**——仅应用沙箱
+2. **Root**——`su`，用 `su -c id` 探测
+3. **Shizuku**——官方 `dev.rikka.shizuku:api` / `:provider` / `:aidl` SDK，
+   以 binder 为唯一判据（`Shizuku.pingBinder()` + `checkSelfPermission()`），
+   命令走 `IShizukuService.newProcess(...)` 包在 `ShizukuBinderWrapper` 里。
+   没有手写 Parcel 事务，也没有包名白名单式的功能门禁。
 
 ---
 
-## Build
+## 构建
 
-Requirements:
+需要：
 
-- JDK 17+ (JDK 21 recommended)
-- Android SDK with **platform 37** and build-tools 35+
-- Gradle 8.14.7 (a wrapper is included)
+- JDK 17+（推荐 21）
+- Android SDK，含 **platform 37** 与 build-tools 35+
+- Gradle 8.14.7（仓库带 wrapper）
 
 ```bash
-export ANDROID_HOME=/path/to/android-sdk      # or set sdk.dir in local.properties
+export ANDROID_HOME=/path/to/android-sdk      # 或写 local.properties 里的 sdk.dir
 ./gradlew :app:assembleRelease
 ```
 
-The release APK lands in `app/build/outputs/apk/release/`.
+产物在 `app/build/outputs/apk/release/`。
 
-If your platform directory is named `android-37.0` rather than `android-37`, create a directory
-junction/symlink, or let the SDK manager resolve it.
+若你的平台目录叫 `android-37.0` 而不是 `android-37`，建个目录联接/软链即可。
 
-### Native 7-Zip engine
+### 原生 7-Zip 内核
 
-`tools/build-7zip-android.ps1` cross-compiles the official **7-Zip 26.06** console (`7zz`) into
-`app/src/main/jniLibs/arm64-v8a/libp7zbin.so`:
+`tools/build-7zip-android.ps1` 把官方 **7-Zip 26.06** 控制台（`7zz`）交叉编译成
+`app/src/main/jniLibs/arm64-v8a/libp7zbin.so`：
 
 ```powershell
 pwsh -File tools/build-7zip-android.ps1 -Abi arm64-v8a -SrcDir <7zip-src> -Verify
 ```
 
-- Parses 7-Zip's own makefiles to get the exact translation-unit list, so it stays faithful to the
-  official build without needing GNU make.
-- Resolves the NDK from either a versioned directory or the `ndk/` parent (highest installed wins).
-- Static libc++/libc++abi, `max-page-size=16384` (required on Android 15+), no `libc++_shared.so`.
-- The result is a PIE **executable** renamed to `lib*.so` so it lands in the app's native library
-  directory — the only location Android still allows executing from.
+- 解析 7-Zip 自己的 makefile 拿到确切的编译单元列表，不依赖 GNU make 也能忠实还原官方构建
+- NDK 路径既可直接给版本目录，也可给 `ndk/` 父目录（自动取最高版本）
+- 静态 libc++/libc++abi、`max-page-size=16384`（Android 15+ 要求），不依赖 `libc++_shared.so`
+- 产物是 PIE **可执行文件**，重命名为 `lib*.so` 以便落进 native library 目录——
+  Android 10+ 唯一允许 `exec` 的地方
 
-`archive/Native7z` copies nothing: it executes `nativeLibraryDir/libp7zbin.so` directly
-(Android 10+ denies `execute` on app data files), passes `-w <filesDir>/tmp` because 7-Zip's POSIX
-build defaults to an unwritable `/tmp`, and always passes `-p` so it never blocks on a password prompt.
+`archive/Native7z` 不做拷贝：直接从 `nativeLibraryDir/libp7zbin.so` 执行，
+带上 `-w <filesDir>/tmp`（7-Zip 的 POSIX 构建默认写 `/tmp`，不可写），
+并始终传 `-p` 以免卡在密码提示。
 
 ---
 
-## Layout
+## 目录结构
 
 ```
 app/src/main/java/com/zfile/app/
-├── App.java                  application, theme/locale, insets helper, diagnostic log
-├── Prefs.java                preferences
-├── MainActivity.java         browser, selection, file ops, compress dialog
-├── SearchActivity.java       three search engines, streamed results
-├── TextActivity.java         text/script/code editor
-├── TextEditor.java           text-file detection and routing
-├── ArchiveActivity.java      archive preview, selective extraction, nested archives
-├── SettingsActivity.java     theme / language / privilege / appearance / index
-├── AboutActivity.java        version + third-party notices
+├── App.java                  应用、主题/语言、insets 辅助、诊断日志
+├── Prefs.java                偏好设置
+├── MainActivity.java         浏览、选择、文件操作、压缩对话框
+├── SearchActivity.java       三种搜索引擎，结果流式展示
+├── TextActivity.java         文本/脚本/代码编辑器
+├── TextEditor.java           文本判定与路由
+├── ArchiveActivity.java      压缩包预览、选择性解压、嵌套压缩包
+├── SettingsActivity.java     主题 / 语言 / 权限 / 外观 / 索引
+├── AboutActivity.java        版本与三方声明
 ├── FileItem.java, FileAdapter.java
 ├── archive/
-│   ├── ArchiveEngine.java    format routing, java-side readers/writers
-│   └── Native7z.java         7-Zip backend (list / extract / compress)
+│   ├── ArchiveEngine.java    格式路由、Java 侧读写
+│   └── Native7z.java         7-Zip 后端（list / extract / compress）
 ├── index/
-│   ├── FileIndex.java        SQLite + FTS4, queries
-│   ├── Indexer.java          rebuild / rescan, chunked walk
-│   ├── IndexService.java     foreground service with progress notification
-│   ├── IndexWatcher.java     bounded FileObserver set, debounced updates
-│   ├── IndexActivity.java    index page: state, age, refresh, rebuild, delete
-│   └── CommonExt.java        "interesting extension" whitelist
-├── install/ApkInstaller.java apk / apks / xapk install paths
-├── media/Thumbs.java         image, video and APK-icon thumbnails
-├── fs/Fs.java                sandbox ↔ privileged-shell routing
+│   ├── FileIndex.java        SQLite + FTS4、查询
+│   ├── Indexer.java          重建 / 刷新、分块遍历
+│   ├── IndexService.java     前台服务 + 进度通知
+│   ├── IndexWatcher.java     有上限的 FileObserver 集合、去抖更新
+│   ├── IndexActivity.java    索引页：状态、年龄、刷新、重建、删除
+│   └── CommonExt.java        常见扩展名白名单
+├── install/ApkInstaller.java apk / apks / xapk 安装路径
+├── media/Thumbs.java         图片、视频帧、APK 图标缩略图
+├── fs/Fs.java                沙箱 ↔ 特权 shell 路由
 └── shell/
-    ├── Shell.java            backend contract
-    ├── SuShell.java          su backend
-    ├── ShizukuShell.java     official Shizuku SDK backend
+    ├── Shell.java            后端契约
+    ├── SuShell.java          su 后端
+    ├── ShizukuShell.java     官方 Shizuku SDK 后端
     ├── ShizukuBinderState.java
-    └── Privilege.java        single entry point, always off the main thread
+    └── Privilege.java        统一入口，始终不在主线程
 ```
 
-Diagnostics go to `Android/data/com.zfile.app/files/zfile-diag.log` (rotated at 512 KB): app start,
-native engine probe, privilege probes, index runs and their durations, index searches with the path
-they took. Successful `find` calls during indexing are not logged, so the file stays small.
+诊断日志在 `Android/data/com.zfile.app/files/zfile-diag.log`（超过 512 KB 轮转）：
+启动、内核探测、权限探测、建库过程与耗时、索引查询及其走的路径。
+建库时成功的 `find` 不记录，日志不会膨胀。
 
 ---
 
-## Third-party components
+## 三方组件
 
-| Component | License |
+| 组件 | 许可证 |
 |---|---|
-| 7-Zip (bundled as `libp7zbin.so`, built from upstream 26.06) | LGPL-2.1 + unRAR restriction |
+| 7-Zip（以 `libp7zbin.so` 形式内置，来自上游 26.06） | LGPL-2.1 + unRAR restriction |
 | unRAR | RARLAB unRAR license |
 | Apache Commons Compress | Apache-2.0 |
 | zip4j | Apache-2.0 |
 | junrar | UnRAR license |
 | XZ for Java | 0BSD |
-| aircompressor (zstd/lz4) | Apache-2.0 |
+| aircompressor（zstd/lz4） | Apache-2.0 |
 | Shizuku API | Apache-2.0 |
 | AndroidX / Material Components | Apache-2.0 |
 
 ---
 
-## Roadmap
+## 路线图
 
-- Editor: find & replace, line numbers, encoding detection (GBK), syntax highlighting
-- Search: keyword highlighting in results
-- Thumbnails: on-disk cache
-- Very large directories: recycled-view fine tuning
-- Writing rar is out of scope (unRAR restriction)
+- 编辑器：查找替换、行号、编码识别（GBK）、语法高亮
+- 搜索：结果关键词高亮
+- 缩略图：磁盘缓存
+- 超大目录：滚动细节优化
+- 不支持写 rar（unRAR 许可限制）
 
-## License
+## 许可证
 
-MIT for this project's own code. The bundled 7-Zip binary keeps its upstream license.
+本项目自身代码采用 MIT。内置的 7-Zip 二进制保持其上游许可证。

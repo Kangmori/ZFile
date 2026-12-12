@@ -15,10 +15,9 @@ import java.util.Locale;
 /**
  * Native 7-Zip backend.
  *
- * <p>The upstream {@code 7zz} binary is shipped as {@code libp7zbin.so} so that it
- * lands in the APK's native library dir; on first use it is copied into the app's
- * private files dir, made executable and driven as a child process — the same
- * architecture ZArchiver uses.
+ * <p>The official {@code 7zz} console is shipped as {@code libp7zbin.so} so that it
+ * lands in the APK's native library directory, which is the only place Android 10+
+ * still lets an app execute from. It is run straight from there as a child process.
  */
 public final class Native7z {
 

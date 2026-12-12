@@ -834,7 +834,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
 
-    /** ZArchiver style: long press opens the operations for that item. */
+    /** Long press opens the operations for that item. */
     private void showItemSheet(final FileItem item) {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
@@ -977,7 +977,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
-    /** ZArchiver-style popup panel: two labelled rows of icon buttons. */
+    /** Popup panel: two labelled rows of icon buttons. */
     private void showViewSort() {
         float d = getResources().getDisplayMetrics().density;
         LinearLayout panel = new LinearLayout(this);
