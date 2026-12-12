@@ -33,6 +33,8 @@ public class SettingsSectionActivity extends AppCompatActivity {
     public static final int SECTION_FILES = 1;
     public static final int SECTION_PERMISSIONS = 2;
     public static final int SECTION_INDEX = 3;
+    public static final int SECTION_GENERAL = 4;
+    public static final int SECTION_ARCHIVE = 5;
 
     private static final int REQ_SHIZUKU = 4301;
 
@@ -105,6 +107,14 @@ public class SettingsSectionActivity extends AppCompatActivity {
         addRow(getString(R.string.setting_language), langLabel(), v -> pickLanguage());
         addRow(getString(R.string.setting_folder_style), folderStyleLabel(),
                 v -> pickFolderStyle());
+        addRow(getString(R.string.setting_font_scale), fontScaleLabel(),
+                v -> pickFontScale());
+        addRow(getString(R.string.setting_show_fab),
+                Prefs.getBool(Prefs.KEY_SHOW_FAB, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_SHOW_FAB,
+                            !Prefs.getBool(Prefs.KEY_SHOW_FAB, true));
+                    build();
+                });
         addRow(getString(R.string.setting_dynamic_color),
                 Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true) ? "ON" : "OFF", v -> {
                     Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
@@ -190,6 +200,37 @@ public class SettingsSectionActivity extends AppCompatActivity {
             });
         }
 
+                break;
+            case SECTION_GENERAL:
+                addRow(getString(R.string.setting_home_dir), homeDirLabel(),
+                        v -> pickHomeDir());
+                addRow(getString(R.string.setting_pull_refresh),
+                        Prefs.getBool(Prefs.KEY_PULL_REFRESH, true) ? "ON" : "OFF", v -> {
+                            Prefs.putBool(Prefs.KEY_PULL_REFRESH,
+                                    !Prefs.getBool(Prefs.KEY_PULL_REFRESH, true));
+                            build();
+                        });
+                addRow(getString(R.string.setting_confirm_overwrite),
+                        Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true) ? "ON" : "OFF", v -> {
+                            Prefs.putBool(Prefs.KEY_CONFIRM_OVERWRITE,
+                                    !Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true));
+                            build();
+                        });
+                addRow(getString(R.string.setting_delete_after_compress),
+                        Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false) ? "ON" : "OFF",
+                        v -> {
+                            Prefs.putBool(Prefs.KEY_DELETE_AFTER_COMPRESS,
+                                    !Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false));
+                            build();
+                        });
+                break;
+            case SECTION_ARCHIVE:
+                addRow(getString(R.string.setting_default_format),
+                        Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(
+                                java.util.Locale.ROOT),
+                        v -> pickDefaultFormat());
+                addRow(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
+                        v -> pickZipConfirm());
                 break;
             default:
         // ---------------------------------------------------------- index
@@ -285,6 +326,53 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+    private String fontScaleLabel() {
+        switch (Prefs.getInt(Prefs.KEY_FONT_SCALE, 1)) {
+            case 0:
+                return getString(R.string.font_small);
+            case 2:
+                return getString(R.string.font_large);
+            default:
+                return getString(R.string.font_normal);
+        }
+    }
+
+    private void pickFontScale() {
+        String[] opts = {getString(R.string.font_small), getString(R.string.font_normal),
+                getString(R.string.font_large)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_font_scale)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_FONT_SCALE, 1), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_FONT_SCALE, w);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private String homeDirLabel() {
+        String dir = Prefs.getString(Prefs.KEY_HOME_DIR, "");
+        return dir.isEmpty() ? getString(R.string.loc_device) : dir;
+    }
+
+    private void pickHomeDir() {
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        String current = Prefs.getString(Prefs.KEY_HOME_DIR, "");
+        et.setText(current.isEmpty()
+                ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath()
+                : current);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_home_dir)
+                .setView(et)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    String p = et.getText().toString().trim();
+                    Prefs.putString(Prefs.KEY_HOME_DIR, p);
+                    build();
+                })
+                .show();
+    }
     private String viewLabel() {
         switch (Prefs.getInt(Prefs.KEY_VIEW_MODE, 0)) {
             case 1:
@@ -342,6 +430,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 return getString(R.string.section_permissions);
             case SECTION_INDEX:
                 return getString(R.string.section_index);
+            case SECTION_GENERAL:
+                return getString(R.string.section_general);
+            case SECTION_ARCHIVE:
+                return getString(R.string.section_archive);
             default:
                 return getString(R.string.section_ui);
         }

@@ -43,6 +43,13 @@ public class PullRefreshLayout extends FrameLayout {
     private TextView hint;
     private Listener listener;
 
+    private boolean enabled = true;
+
+    /** Pull-to-refresh can be switched off in settings. */
+    public void setPullEnabled(boolean on) {
+        enabled = on;
+    }
+
     private float downY;
     private boolean pulling;
     private boolean fired;
@@ -84,6 +91,9 @@ public class PullRefreshLayout extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (!enabled) {
+            return false;
+        }
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downY = ev.getY();

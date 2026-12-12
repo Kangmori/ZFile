@@ -78,8 +78,12 @@ public class SettingsActivity extends AppCompatActivity {
                 () -> open(SettingsSectionActivity.SECTION_FILES));
         addRow(getString(R.string.section_permissions), privilegeSummary(),
                 () -> open(SettingsSectionActivity.SECTION_PERMISSIONS));
+        addRow(getString(R.string.section_general), generalSummary(),
+                () -> open(SettingsSectionActivity.SECTION_GENERAL));
         addRow(getString(R.string.section_index), indexSummary(),
                 () -> open(SettingsSectionActivity.SECTION_INDEX));
+        addRow(getString(R.string.section_archive), archiveSummary(),
+                () -> open(SettingsSectionActivity.SECTION_ARCHIVE));
         addRow(getString(R.string.about), "",
                 () -> startActivity(new Intent(this, AboutActivity.class)));
     }
@@ -150,6 +154,17 @@ public class SettingsActivity extends AppCompatActivity {
         }
     }
 
+    private String generalSummary() {
+        String dir = Prefs.getString(Prefs.KEY_HOME_DIR, "");
+        return dir.isEmpty() ? getString(R.string.loc_device) : dir;
+    }
+
+    private String archiveSummary() {
+        String fmt = Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip")
+                .toUpperCase(java.util.Locale.ROOT);
+        int mb = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
+        return fmt + " · " + (mb <= 0 ? getString(R.string.no_confirm) : mb + " MB");
+    }
     private String indexSummary() {
         long n = com.zfile.app.index.Indexer.rows();
         if (com.zfile.app.index.Indexer.isRunning()) {

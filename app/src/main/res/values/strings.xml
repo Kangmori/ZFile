@@ -271,4 +271,16 @@
     <string name="setting_zip_confirm">Confirm long-press zip above</string>
     <string name="setting_default_format">Default archive format</string>
     <string name="no_confirm">never ask</string>
+    <string name="section_general">General</string>
+    <string name="section_archive">Archives</string>
+    <string name="setting_home_dir">Home folder</string>
+    <string name="setting_pull_refresh">Pull down to refresh</string>
+    <string name="setting_show_fab">Floating action button</string>
+    <string name="setting_font_scale">List font size</string>
+    <string name="font_small">Small</string>
+    <string name="font_normal">Normal</string>
+    <string name="font_large">Large</string>
+    <string name="setting_delete_after_compress">Delete sources after compressing</string>
+    <string name="setting_confirm_overwrite">Ask before overwriting</string>
+    <string name="setting_open_in_archive">Open entries straight from the archive</string>
 </resources>

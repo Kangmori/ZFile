@@ -271,4 +271,16 @@
     <string name="setting_zip_confirm">长按压缩超过此大小先确认</string>
     <string name="setting_default_format">默认压缩格式</string>
     <string name="no_confirm">从不询问</string>
+    <string name="section_general">一般设置</string>
+    <string name="section_archive">压缩设置</string>
+    <string name="setting_home_dir">主文件夹</string>
+    <string name="setting_pull_refresh">下拉刷新</string>
+    <string name="setting_show_fab">悬浮操作按钮</string>
+    <string name="setting_font_scale">列表字体大小</string>
+    <string name="font_small">小</string>
+    <string name="font_normal">标准</string>
+    <string name="font_large">大</string>
+    <string name="setting_delete_after_compress">压缩后删除源文件</string>
+    <string name="setting_confirm_overwrite">覆盖前确认</string>
+    <string name="setting_open_in_archive">压缩文档内直接打开文件</string>
 </resources>

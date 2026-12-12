@@ -101,6 +101,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         adapter = new FileAdapter(this);
         adapter.setViewMode(Prefs.getInt(Prefs.KEY_VIEW_MODE,
                 Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0));
+        adapter.setFontScale(Prefs.getInt(Prefs.KEY_FONT_SCALE, 1));
         applyLayoutManager();
         list.setAdapter(adapter);
 
@@ -150,6 +151,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         com.zfile.app.ui.PullRefreshLayout pull = findViewById(R.id.pull);
         if (pull != null) {
+            pull.setPullEnabled(Prefs.getBool(Prefs.KEY_PULL_REFRESH, true));
             pull.setListener(new com.zfile.app.ui.PullRefreshLayout.Listener() {
                 @Override
                 public void onRefresh() {
@@ -452,6 +454,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void goHome() {
+        String dir = Prefs.getString(Prefs.KEY_HOME_DIR, "");
+        if (!dir.isEmpty() && new File(dir).isDirectory()) {
+            navigateTo(dir);
+            return;
+        }
         File ext = Environment.getExternalStorageDirectory();
         if (ext != null && ext.isDirectory()) {
             load(ext);
@@ -781,7 +788,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void updateSelectionUi() {
         boolean on = selecting && adapter.hasSelection();
         selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        fab.setVisibility(on ? View.GONE : View.VISIBLE);
+        fab.setVisibility(on || !Prefs.getBool(Prefs.KEY_SHOW_FAB, true)
+                ? View.GONE : View.VISIBLE);
         toolbar.setNavigationIcon(on ? R.drawable.ic_close : R.drawable.ic_up);
         updateTitle();
     }
@@ -1824,6 +1832,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void askOverwrite(FileItem item, File dest) {
+        if (!Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true)) {
+            doExtract(item, dest, ArchiveEngine.Overwrite.OVERWRITE);
+            return;
+        }
         String[] opts = {getString(R.string.overwrite_skip), getString(R.string.overwrite_yes)};
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.overwrite_title)
@@ -2021,6 +2033,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 ArchiveEngine.Progress cb = (pct, nm) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true));
                 ArchiveEngine.createArchive(files, out, fmt, lv, pwd, mhe, cb);
+                if (Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false)) {
+                    for (File src : files) {
+                        Fs.delete(src);
+                    }
+                }
                 runOnUiThread(() -> {
                     stopBusy();
                     toast(getString(R.string.compressed, out.getName()));

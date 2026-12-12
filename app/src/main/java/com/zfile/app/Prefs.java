@@ -32,6 +32,12 @@ public final class Prefs {
     public static final String KEY_CLIP_EXPAND = "clip_expand";
     public static final String KEY_ZIP_CONFIRM_MB = "zip_confirm_mb";
     public static final String KEY_DEFAULT_FORMAT = "default_format";
+    public static final String KEY_PULL_REFRESH = "pull_refresh";
+    public static final String KEY_HOME_DIR = "home_dir";
+    public static final String KEY_SHOW_FAB = "show_fab";
+    public static final String KEY_FONT_SCALE = "font_scale";
+    public static final String KEY_DELETE_AFTER_COMPRESS = "delete_after_compress";
+    public static final String KEY_CONFIRM_OVERWRITE = "confirm_overwrite";
     public static final String KEY_SEARCH_ENGINE = "search_engine";
 
     private static SharedPreferences sp;

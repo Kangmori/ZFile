@@ -46,10 +46,17 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     private int viewMode = 0;
     private java.util.Set<String> clipPaths = java.util.Collections.emptySet();
     private boolean clipCut;
+    private float fontScale = 1f;
     private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
+    }
+
+    /** 0 = small, 1 = normal, 2 = large. */
+    public void setFontScale(int scale) {
+        fontScale = scale <= 0 ? 0.88f : (scale >= 2 ? 1.15f : 1f);
+        notifyDataSetChanged();
     }
 
     /** Rows that sit in the clipboard are dimmed while the clipboard is in cut mode. */
@@ -177,6 +184,8 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     public void onBindViewHolder(@NonNull VH h, int position) {
         FileItem item = items.get(position);
         h.name.setText(item.name);
+        h.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
+                16 * fontScale);
         h.itemView.setTag(R.id.tag_path, item.path);
         h.icon.setImageDrawable(null);
         h.icon.setScaleType(android.widget.ImageView.ScaleType.CENTER);
