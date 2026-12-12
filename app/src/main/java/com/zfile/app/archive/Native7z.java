@@ -321,6 +321,9 @@ public final class Native7z {
         cmd.add("-t" + format);
         if (level >= 0) {
             cmd.add("-mx=" + level);
+            if ("7z".equals(format)) {
+                cmd.add(com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_7Z_SOLID, true) ? "-ms=on" : "-ms=off");
+            }
         }
         if (password != null && !password.isEmpty()) {
             cmd.add("-p" + password);

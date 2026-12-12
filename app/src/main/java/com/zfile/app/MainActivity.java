@@ -102,6 +102,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         adapter.setViewMode(Prefs.getInt(Prefs.KEY_VIEW_MODE,
                 Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0));
         adapter.setFontScale(Prefs.getInt(Prefs.KEY_FONT_SCALE, 1));
+        adapter.setItemSize(Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1));
         applyLayoutManager();
         list.setAdapter(adapter);
 
@@ -391,6 +392,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             final long ftotal = total;
             runOnUiThread(() -> {
                 adapter.submit(out);
+        updateDisk();
                 Shell sh = Privilege.shell();
                 boolean needPriv = out.isEmpty() && Fs.restricted(dir.getAbsolutePath())
                         && sh == null;
@@ -1408,6 +1410,35 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
      * The one status bar under the breadcrumb. Priority: an operation in flight, then a
      * running index build, then whatever waits in the clipboard.
      */
+    /** Free space of the volume the current folder lives on, shown in the bottom bar. */
+    private void updateDisk() {
+        View box = findViewById(R.id.diskBox);
+        com.google.android.material.progressindicator.LinearProgressIndicator bar =
+                findViewById(R.id.diskBar);
+        TextView label = findViewById(R.id.diskText);
+        if (box == null || bar == null || label == null) {
+            return;
+        }
+        try {
+            String path = currentDir == null
+                    ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath()
+                    : currentDir.getAbsolutePath();
+            android.os.StatFs stat = new android.os.StatFs(path);
+            long total = stat.getBlockCountLong() * stat.getBlockSizeLong();
+            long free = stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
+            if (total <= 0) {
+                box.setVisibility(View.GONE);
+                return;
+            }
+            int used = (int) Math.round((total - free) * 100.0 / total);
+            box.setVisibility(View.VISIBLE);
+            bar.setProgressCompat(used, true);
+            label.setText(getString(R.string.disk_usage,
+                    android.text.format.Formatter.formatShortFileSize(this, free)));
+        } catch (Throwable e) {
+            box.setVisibility(View.GONE);
+        }
+    }
     private void updateStatusBar() {
         View bar = findViewById(R.id.statusBar);
         TextView text = findViewById(R.id.statusBarText);
@@ -1947,11 +1978,19 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 getString(R.string.level_fast), getString(R.string.level_normal),
                 getString(R.string.level_max)};
         final int[] levelValues = {0, 1, 5, 9};
+        int defaultLevel = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
+        int defaultIndex = 2;
+        for (int i = 0; i < levelValues.length; i++) {
+            if (levelValues[i] == defaultLevel) {
+                defaultIndex = i;
+            }
+        }
         final android.widget.Spinner lvl = new android.widget.Spinner(this);
         android.widget.ArrayAdapter<String> la = new android.widget.ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, levelNames);
         lvl.setAdapter(la);
         lvl.setSelection(2);
+        lvl.setSelection(defaultIndex);
         box.addView(labelled(getString(R.string.compress_level), lvl));
 
         final EditText pw = new EditText(this);
@@ -2257,6 +2296,15 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     public void onBackPressed() {
+        if (busy && Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true)) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.busy_leave_title)
+                    .setMessage(R.string.busy_leave_msg)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.ok, (d, w) -> finish())
+                    .show();
+            return;
+        }
         if (selecting) {
             exitSelection();
             return;

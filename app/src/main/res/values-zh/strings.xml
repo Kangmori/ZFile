@@ -283,4 +283,14 @@
     <string name="setting_delete_after_compress">压缩后删除源文件</string>
     <string name="setting_confirm_overwrite">覆盖前确认</string>
     <string name="setting_open_in_archive">压缩文档内直接打开文件</string>
+    <string name="disk_usage">剩余 %1$s</string>
+    <string name="setting_pdf_thumbs">PDF 缩略图</string>
+    <string name="setting_item_size">列表项目大小</string>
+    <string name="size_compact">紧凑</string>
+    <string name="size_normal">标准</string>
+    <string name="size_large">宽大</string>
+    <string name="setting_7z_solid">7z 固体模式</string>
+    <string name="setting_compress_level">默认压缩级别</string>
+    <string name="busy_leave_title">操作进行中</string>
+    <string name="busy_leave_msg">要离开并中止这次操作吗？</string>
 </resources>

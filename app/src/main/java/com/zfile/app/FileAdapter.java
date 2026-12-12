@@ -47,10 +47,17 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     private java.util.Set<String> clipPaths = java.util.Collections.emptySet();
     private boolean clipCut;
     private float fontScale = 1f;
+    private int itemSize = 1;
     private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
+    }
+
+    /** 0 = compact, 1 = normal, 2 = tall. */
+    public void setItemSize(int size) {
+        itemSize = size;
+        notifyDataSetChanged();
     }
 
     /** 0 = small, 1 = normal, 2 = large. */
@@ -272,6 +279,8 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         }
 
         h.itemView.setAlpha(clipCut && clipPaths.contains(item.path) ? 0.42f : 1f);
+        float rh = h.itemView.getResources().getDisplayMetrics().density;
+        h.itemView.setMinimumHeight((int) (rh * (itemSize == 0 ? 40 : itemSize == 2 ? 68 : 54)));
         boolean sel = selected.contains(item.path);
         h.itemView.setBackgroundColor(sel
                 ? h.itemView.getContext().getColor(R.color.zfile_selected)

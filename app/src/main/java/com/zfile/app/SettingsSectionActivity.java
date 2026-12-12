@@ -109,6 +109,8 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 v -> pickFolderStyle());
         addRow(getString(R.string.setting_font_scale), fontScaleLabel(),
                 v -> pickFontScale());
+        addRow(getString(R.string.setting_item_size), itemSizeLabel(),
+                v -> pickItemSize());
         addRow(getString(R.string.setting_show_fab),
                 Prefs.getBool(Prefs.KEY_SHOW_FAB, true) ? "ON" : "OFF", v -> {
                     Prefs.putBool(Prefs.KEY_SHOW_FAB,
@@ -162,6 +164,13 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 Prefs.getBool(Prefs.KEY_SHOW_DATE, true) ? "ON" : "OFF", v -> {
                     Prefs.putBool(Prefs.KEY_SHOW_DATE,
                             !Prefs.getBool(Prefs.KEY_SHOW_DATE, true));
+                    build();
+                });
+        addRow(getString(R.string.setting_pdf_thumbs),
+                Prefs.getBool(Prefs.KEY_PDF_THUMBS, true) ? "ON" : "OFF", v -> {
+                    Prefs.putBool(Prefs.KEY_PDF_THUMBS,
+                            !Prefs.getBool(Prefs.KEY_PDF_THUMBS, true));
+                    com.zfile.app.media.Thumbs.clear();
                     build();
                 });
         addRow(getString(R.string.setting_show_size),
@@ -231,6 +240,14 @@ public class SettingsSectionActivity extends AppCompatActivity {
                         v -> pickDefaultFormat());
                 addRow(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
                         v -> pickZipConfirm());
+                addRow(getString(R.string.setting_7z_solid),
+                        Prefs.getBool(Prefs.KEY_7Z_SOLID, true) ? "ON" : "OFF", v -> {
+                            Prefs.putBool(Prefs.KEY_7Z_SOLID,
+                                    !Prefs.getBool(Prefs.KEY_7Z_SOLID, true));
+                            build();
+                        });
+                addRow(getString(R.string.setting_compress_level), levelLabel(),
+                        v -> pickLevel());
                 break;
             default:
         // ---------------------------------------------------------- index
@@ -321,6 +338,56 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 .setTitle(R.string.setting_default_format)
                 .setSingleChoiceItems(labels, "7z".equals(current) ? 1 : 0, (d, w) -> {
                     Prefs.putString(Prefs.KEY_DEFAULT_FORMAT, w == 1 ? "7z" : "zip");
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+    private String itemSizeLabel() {
+        switch (Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1)) {
+            case 0:
+                return getString(R.string.size_compact);
+            case 2:
+                return getString(R.string.size_large);
+            default:
+                return getString(R.string.size_normal);
+        }
+    }
+
+    private void pickItemSize() {
+        String[] opts = {getString(R.string.size_compact), getString(R.string.size_normal),
+                getString(R.string.size_large)};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_item_size)
+                .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1), (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_ITEM_SIZE, w);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private String levelLabel() {
+        int level = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
+        return level <= 0 ? getString(R.string.level_store)
+                : (level >= 9 ? getString(R.string.level_max) : String.valueOf(level));
+    }
+
+    private void pickLevel() {
+        final int[] values = {0, 1, 5, 9};
+        String[] labels = {getString(R.string.level_store), getString(R.string.level_fast),
+                getString(R.string.level_normal), getString(R.string.level_max)};
+        int current = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
+        int checked = 2;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_compress_level)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_COMPRESS_LEVEL, values[w]);
                     d.dismiss();
                     build();
                 })

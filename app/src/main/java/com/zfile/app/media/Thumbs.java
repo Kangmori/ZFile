@@ -63,8 +63,14 @@ public final class Thumbs {
         return has(name, ".apk");
     }
 
+    public static boolean isPdf(String name) {
+        return has(name, ".pdf");
+    }
+
     public static boolean supported(String name) {
-        return isImage(name) || isVideo(name) || isApk(name);
+        return isImage(name) || isVideo(name) || isApk(name)
+                || (isPdf(name) && com.zfile.app.Prefs.getBool(
+                        com.zfile.app.Prefs.KEY_PDF_THUMBS, true));
     }
 
     private static boolean has(String name, String... ext) {
@@ -120,6 +126,9 @@ public final class Thumbs {
         }
         if (isApk(name)) {
             return decodeApk(path, px);
+        }
+        if (isPdf(name)) {
+            return decodePdf(path, px);
         }
         return null;
     }
@@ -183,6 +192,49 @@ public final class Thumbs {
             d.draw(c);
         }
         return scale(bmp, px);
+    }
+
+    /** First page of a PDF, rendered by the platform. */
+    private static Bitmap decodePdf(String path, int px) {
+        android.graphics.pdf.PdfRenderer renderer = null;
+        android.os.ParcelFileDescriptor fd = null;
+        try {
+            fd = android.os.ParcelFileDescriptor.open(new File(path),
+                    android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+            renderer = new android.graphics.pdf.PdfRenderer(fd);
+            if (renderer.getPageCount() == 0) {
+                return null;
+            }
+            try (android.graphics.pdf.PdfRenderer.Page page = renderer.openPage(0)) {
+                int w = page.getWidth() > 0 ? page.getWidth() : px * 2;
+                int h = page.getHeight() > 0 ? page.getHeight() : px * 2;
+                float f = Math.min(1f, (float) (px * 2) / Math.max(w, h));
+                int bw = Math.max(1, (int) (w * f));
+                int bh = Math.max(1, (int) (h * f));
+                Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(bmp);
+                canvas.drawColor(0xFFFFFFFF);
+                page.render(bmp, null, null,
+                        android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                return bmp;
+            }
+        } catch (Throwable t) {
+            App.diag("pdf thumb failed: " + t);
+            return null;
+        } finally {
+            try {
+                if (renderer != null) {
+                    renderer.close();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (fd != null) {
+                    fd.close();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static Bitmap scale(Bitmap src, int px) {

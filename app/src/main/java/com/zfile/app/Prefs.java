@@ -38,6 +38,10 @@ public final class Prefs {
     public static final String KEY_FONT_SCALE = "font_scale";
     public static final String KEY_DELETE_AFTER_COMPRESS = "delete_after_compress";
     public static final String KEY_CONFIRM_OVERWRITE = "confirm_overwrite";
+    public static final String KEY_PDF_THUMBS = "pdf_thumbs";
+    public static final String KEY_ITEM_SIZE = "item_size";
+    public static final String KEY_7Z_SOLID = "7z_solid";
+    public static final String KEY_COMPRESS_LEVEL = "compress_level";
     public static final String KEY_SEARCH_ENGINE = "search_engine";
 
     private static SharedPreferences sp;

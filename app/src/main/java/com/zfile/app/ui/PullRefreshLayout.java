@@ -1,8 +1,6 @@
 package com.zfile.app.ui;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,43 +15,30 @@ import androidx.recyclerview.widget.RecyclerView;
 /**
  * Pull-down header for the browser.
  *
- * <p>Dragging down at the top and letting go refreshes the current folder. Dragging down
- * and keeping the finger on the screen for longer escalates to an index refresh, which
- * takes half a minute — that is why it needs a deliberate, held gesture rather than a
- * normal pull.
+ * <p>Two stops, decided purely by how far the finger travels: a normal pull (past
+ * {@code refreshAt}) refreshes the folder on release, and a much longer pull (past
+ * {@code indexAt}) refreshes the index instead. Sliding back up moves the hint back
+ * down the ladder, so the gesture is reversible until the finger lifts.
  */
 public class PullRefreshLayout extends FrameLayout {
 
     public interface Listener {
-        /** Pulled past the threshold and released. */
+        /** Pulled past the refresh stop and released. */
         void onRefresh();
 
-        /** Pulled past the threshold and held long enough. */
+        /** Pulled past the index stop and released. */
         void onHoldRefresh();
     }
 
-    private static final long HOLD_HINT_MS = 900;
-    private static final long HOLD_FIRE_MS = 1900;
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final int threshold;
-    private final int touchSlop;
+    private final int refreshAt;
+    private final int indexAt;
 
     private RecyclerView list;
     private TextView hint;
     private Listener listener;
 
     private boolean enabled = true;
-
-    /** Pull-to-refresh can be switched off in settings. */
-    public void setPullEnabled(boolean on) {
-        enabled = on;
-    }
-
     private float downY;
-    private boolean pulling;
-    private boolean fired;
-    private long pullStart;
 
     public PullRefreshLayout(@NonNull Context context) {
         this(context, null);
@@ -61,8 +46,14 @@ public class PullRefreshLayout extends FrameLayout {
 
     public PullRefreshLayout(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        threshold = (int) (getResources().getDisplayMetrics().density * 72);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        float d = getResources().getDisplayMetrics().density;
+        refreshAt = (int) (d * 72);
+        indexAt = (int) (d * 140);
+    }
+
+    /** Pull-to-refresh can be switched off in settings. */
+    public void setPullEnabled(boolean on) {
+        enabled = on;
     }
 
     public void setListener(Listener listener) {
@@ -97,20 +88,13 @@ public class PullRefreshLayout extends FrameLayout {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downY = ev.getY();
-                pulling = false;
-                fired = false;
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (!canScrollUp() && ev.getY() - downY > threshold) {
-                    pulling = true;
-                    pullStart = System.currentTimeMillis();
-                    scheduleHoldHint();
+                if (!canScrollUp()
+                        && ev.getY() - downY > ViewConfiguration.get(getContext())
+                        .getScaledTouchSlop()) {
                     return true;
                 }
-                break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                downY = 0;
                 break;
             default:
                 break;
@@ -121,30 +105,20 @@ public class PullRefreshLayout extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_MOVE: {
-                float dy = ev.getY() - downY;
-                showHint(dy);
-                if (!fired && System.currentTimeMillis() - pullStart >= HOLD_FIRE_MS) {
-                    fired = true;
-                    setText(com.zfile.app.R.string.pull_holding);
-                    handler.removeCallbacks(holdHint);
-                    if (listener != null) {
-                        listener.onHoldRefresh();
-                    }
-                }
+            case MotionEvent.ACTION_MOVE:
+                showHint(ev.getY() - downY);
                 return true;
-            }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                handler.removeCallbacks(holdHint);
-                boolean held = fired;
                 float dy = ev.getY() - downY;
-                pulling = false;
                 downY = 0;
                 hideHint();
-                if (!held && dy > threshold && ev.getActionMasked() == MotionEvent.ACTION_UP
-                        && listener != null) {
-                    listener.onRefresh();
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP && listener != null) {
+                    if (dy >= indexAt) {
+                        listener.onHoldRefresh();
+                    } else if (dy >= refreshAt) {
+                        listener.onRefresh();
+                    }
                 }
                 return true;
             }
@@ -153,27 +127,18 @@ public class PullRefreshLayout extends FrameLayout {
         }
     }
 
-    private final Runnable holdHint = () -> {
-        if (pulling && !fired) {
-            setText(com.zfile.app.R.string.pull_hold);
-        }
-    };
-
-    private void scheduleHoldHint() {
-        handler.removeCallbacks(holdHint);
-        handler.postDelayed(holdHint, HOLD_HINT_MS);
-    }
-
+    /** The hint follows the distance travelled; sliding back up steps it back down. */
     private void showHint(float dy) {
         if (hint == null) {
             return;
         }
-        float f = Math.min(1f, Math.max(0f, dy / threshold));
-        hint.setAlpha(f);
-        hint.setTranslationY((1f - f) * -hint.getHeight() * 0.6f);
-        if (!fired) {
-            setText(dy > threshold ? com.zfile.app.R.string.pull_release
-                    : com.zfile.app.R.string.pull_pull);
+        hint.setAlpha(Math.max(0.25f, Math.min(1f, dy / refreshAt)));
+        if (dy >= indexAt) {
+            setText(com.zfile.app.R.string.pull_hold);
+        } else if (dy >= refreshAt) {
+            setText(com.zfile.app.R.string.pull_release);
+        } else {
+            setText(com.zfile.app.R.string.pull_pull);
         }
     }
 
@@ -182,11 +147,10 @@ public class PullRefreshLayout extends FrameLayout {
             return;
         }
         hint.animate().alpha(0f).setDuration(120).start();
-        hint.setTranslationY(0f);
     }
 
     private void setText(int res) {
-        if (hint != null && hint.getTag() != Integer.valueOf(res)) {
+        if (hint.getTag() == null || (int) hint.getTag() != res) {
             hint.setTag(res);
             hint.setText(res);
         }

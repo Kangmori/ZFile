@@ -283,4 +283,14 @@
     <string name="setting_delete_after_compress">Delete sources after compressing</string>
     <string name="setting_confirm_overwrite">Ask before overwriting</string>
     <string name="setting_open_in_archive">Open entries straight from the archive</string>
+    <string name="disk_usage">%1$s free</string>
+    <string name="setting_pdf_thumbs">PDF thumbnails</string>
+    <string name="setting_item_size">List row height</string>
+    <string name="size_compact">Compact</string>
+    <string name="size_normal">Normal</string>
+    <string name="size_large">Tall</string>
+    <string name="setting_7z_solid">7z solid block</string>
+    <string name="setting_compress_level">Default compression level</string>
+    <string name="busy_leave_title">Operation in progress</string>
+    <string name="busy_leave_msg">Leave this screen and abort it?</string>
 </resources>
