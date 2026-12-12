@@ -113,6 +113,12 @@ public final class Privilege {
      * Run a shell command. Returns null when no privileged backend is usable,
      * so callers can fall back to plain java.io.
      */
+    /** True when a usable privileged backend is active. */
+    public static boolean isAvailable() {
+        ensureReady();
+        return active != null;
+    }
+
     public static Shell.Result run(String command) {
         ensureReady();
         Shell s = active;
@@ -120,7 +126,11 @@ public final class Privilege {
             return null;
         }
         Shell.Result r = s.exec(command);
-        App.diag("priv[" + s.id() + "] " + command + " -> " + r);
+        String brief = r == null ? "null"
+                : "code=" + r.code + " out=" + (r.output.length() > 200
+                ? r.output.substring(0, 200) + "\u2026" : r.output);
+        App.diag("priv[" + s.id() + "] " + (command.length() > 200
+                ? command.substring(0, 200) + "\u2026" : command) + " -> " + brief);
         return r;
     }
 

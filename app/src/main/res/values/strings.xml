@@ -184,4 +184,14 @@
     <string name="index_not_built">Not built</string>
     <string name="index_progress">%1$s entries · %2$s folders</string>
     <string name="index_building">Building the local index, first run only…</string>
+    <string name="install_title">Install %1$s</string>
+    <string name="install_system">System installer</string>
+    <string name="install_silent">Silent install (Shizuku)</string>
+    <string name="install_silent_downgrade">Silent install, allow downgrade</string>
+    <string name="install_running">Installing…</string>
+    <string name="install_done">Installed</string>
+    <string name="install_failed">Install failed: %1$s</string>
+    <string name="install_no_privilege">Bundle needs Shizuku, and the system installer only takes a plain .apk</string>
+    <string name="setting_index_delete">Delete index</string>
+    <string name="index_deleted">Index removed</string>
 </resources>

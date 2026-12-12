@@ -184,4 +184,14 @@
     <string name="index_not_built">未建立</string>
     <string name="index_progress">%1$s 条记录 · %2$s 个目录</string>
     <string name="index_building">首次使用，正在建立本地索引…</string>
+    <string name="install_title">安装 %1$s</string>
+    <string name="install_system">系统安装器</string>
+    <string name="install_silent">静默安装（Shizuku）</string>
+    <string name="install_silent_downgrade">静默安装，允许降级</string>
+    <string name="install_running">正在安装…</string>
+    <string name="install_done">安装完成</string>
+    <string name="install_failed">安装失败：%1$s</string>
+    <string name="install_no_privilege">分卷包需要 Shizuku，系统安装器只接受普通 .apk</string>
+    <string name="setting_index_delete">删除索引</string>
+    <string name="index_deleted">索引已删除</string>
 </resources>

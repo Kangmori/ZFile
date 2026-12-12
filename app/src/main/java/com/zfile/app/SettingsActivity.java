@@ -108,6 +108,7 @@ public class SettingsActivity extends AppCompatActivity {
                 });
         addSection(R.string.setting_index);
         addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
+        addRow(getString(R.string.setting_index_delete), "", v -> askDeleteIndex());
         addSection(getString(R.string.all_files_title));
         addRow(getString(R.string.all_files_title),
                 App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
@@ -231,6 +232,19 @@ public class SettingsActivity extends AppCompatActivity {
             default:
                 return getString(R.string.privilege_state_none);
         }
+    }
+
+    private void askDeleteIndex() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_index_delete)
+                .setMessage(indexLabel())
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.setting_index_delete, (d, w) -> {
+                    com.zfile.app.index.Indexer.deleteIndex();
+                    toast(getString(R.string.index_deleted));
+                    build();
+                })
+                .show();
     }
 
     private String indexLabel() {

@@ -719,6 +719,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         if (item.dir) {
             load(new File(item.path));
+        } else if (com.zfile.app.install.ApkInstaller.isPackage(item.name)) {
+            com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
         } else if (ArchiveEngine.isArchive(item.name)) {
             Intent i = new Intent(this, ArchiveActivity.class);
             i.putExtra(ArchiveActivity.EXTRA_PATH, item.path);
@@ -802,6 +804,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void openWith(FileItem item) {
+        if (!item.dir && com.zfile.app.install.ApkInstaller.isPackage(item.name)) {
+            com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
+            return;
+        }
         if (!item.dir && TextEditor.isText(item.name) && TextEditor.open(this, item.path, item.name)) {
             return;
         }

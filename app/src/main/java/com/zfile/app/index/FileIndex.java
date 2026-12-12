@@ -69,6 +69,19 @@ public final class FileIndex extends SQLiteOpenHelper {
         db.insertWithOnConflict("t", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
+    /** Insert or replace one row from already-known values. */
+    public void put(SQLiteDatabase db, String path, String name, boolean dir,
+                    long size, long mtime) {
+        ContentValues cv = new ContentValues(6);
+        cv.put("path", path);
+        cv.put("name", name);
+        cv.put("lname", name.toLowerCase(Locale.ROOT));
+        cv.put("dir", dir ? 1 : 0);
+        cv.put("size", size);
+        cv.put("mtime", mtime);
+        db.insertWithOnConflict("t", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
     public void remove(String path) {
         try {
             getWritableDatabase().delete("t", "path=?", new String[]{path});

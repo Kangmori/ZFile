@@ -426,7 +426,24 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             finish();
             return;
         }
-        TextEditor.open(this, item.path, item.name);
+        if (com.zfile.app.install.ApkInstaller.isPackage(item.name)) {
+            com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
+            return;
+        }
+        if (TextEditor.open(this, item.path, item.name)) {
+            return;
+        }
+        try {
+            android.net.Uri uri = FileProvider.getUriForFile(this,
+                    getPackageName() + ".fileprovider", new File(item.path));
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    getString(R.string.menu_open_with)));
+        } catch (Throwable t) {
+            Toast.makeText(this, getString(R.string.toast_failed, String.valueOf(t)),
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
