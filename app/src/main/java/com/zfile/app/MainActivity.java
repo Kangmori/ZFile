@@ -451,6 +451,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         add.setOnClickListener(v -> addBookmark());
         favRow.addView(add);
 
+        TextView recent = makeChip("↻ " + getString(R.string.menu_recent), 0xFF4E342E);
+        recent.setOnClickListener(v -> showRecent());
+        favRow.addView(recent);
+
         for (final String path : favs) {
             String raw = new File(path).getName();
             final String label = raw.isEmpty() ? path : raw;
