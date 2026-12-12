@@ -49,6 +49,8 @@ public class SettingsActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
 
+        App.applySystemBarAppearance(this);
+
         build();
     }
 

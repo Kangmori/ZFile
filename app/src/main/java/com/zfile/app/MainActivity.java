@@ -129,6 +129,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         fab.setOnClickListener(v -> showFabMenu());
         // warm up the native 7-Zip backend (extract + chmod + version probe)
         Privilege.pool().execute(Native7z::available);
+        App.applySystemBarAppearance(this);
+
         applyInsets();
 
         askNotificationPermission();

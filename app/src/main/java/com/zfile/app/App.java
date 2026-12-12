@@ -5,6 +5,10 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
+import android.util.TypedValue;
+
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.os.LocaleListCompat;
@@ -48,6 +52,34 @@ public class App extends Application {
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
         sInstance = this;
+    }
+
+
+    /**
+     * Keep status/navigation bar icons legible: dark icons on a light surface,
+     * light icons on a dark one. Needed because every activity draws edge-to-edge.
+     */
+    public static void applySystemBarAppearance(android.app.Activity activity) {
+        try {
+            TypedValue tv = new TypedValue();
+            boolean light;
+            if (activity.getTheme().resolveAttribute(
+                    com.google.android.material.R.attr.isLightTheme, tv, true)) {
+                light = tv.data != 0;
+            } else {
+                light = (activity.getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            }
+            WindowInsetsControllerCompat c =
+                    WindowCompat.getInsetsController(activity.getWindow(),
+                            activity.getWindow().getDecorView());
+            if (c != null) {
+                c.setAppearanceLightStatusBars(light);
+                c.setAppearanceLightNavigationBars(light);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static boolean hasAllFilesAccess(Context c) {

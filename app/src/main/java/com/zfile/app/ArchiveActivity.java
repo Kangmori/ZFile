@@ -64,6 +64,8 @@ public class ArchiveActivity extends AppCompatActivity {
         subtitle = findViewById(R.id.subtitle);
         progress = findViewById(R.id.progress);
 
+        App.applySystemBarAppearance(this);
+
         View root = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets b = insets.getInsets(WindowInsetsCompat.Type.systemBars()
