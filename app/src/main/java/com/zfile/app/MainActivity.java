@@ -58,9 +58,18 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private static final String ROOTS_MARKER = "/storage-root-marker";
 
     private static final List<String> clip = new ArrayList<>();
+    /** Rows fetched per bucket request while scrolling. */
+    private static final int BUCKET_PAGE = 300;
     private static boolean clipCut = false;
     /** True while the home page is showing, which is always a grid. */
     private boolean applyingHome;
+
+    /** Non-null while a media bucket is open; the page then behaves like a folder. */
+    private String bucketKind;
+    private final List<FileItem> bucketItems = new ArrayList<>();
+    private int bucketTotal;
+    private long bucketBytes;
+    private boolean bucketLoading;
 
     private MaterialToolbar toolbar;
     private LinearLayout crumb;
@@ -107,6 +116,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         adapter.setItemSize(Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1));
         applyLayoutManager();
         list.setAdapter(adapter);
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy > 0) {
+                    maybeLoadBucketMore();
+                }
+            }
+        });
 
         findViewById(R.id.actCopy).setOnClickListener(v -> copySelection(false));
         findViewById(R.id.actCut).setOnClickListener(v -> copySelection(true));
@@ -158,7 +175,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             pull.setListener(new com.zfile.app.ui.PullRefreshLayout.Listener() {
                 @Override
                 public void onRefresh() {
-                    if (currentDir != null) {
+                    if (bucketKind != null) {
+                        loadBucket(bucketKind);
+                    } else if (currentDir != null) {
                         load(currentDir);
                     }
                 }
@@ -244,7 +263,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
         String path = intent.getStringExtra("path");
-        if (path != null && Fs.exists(new java.io.File(path))) {
+        if (com.zfile.app.media.MediaBuckets.isBucket(path)) {
+            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(path));
+        } else if (path != null && Fs.exists(new java.io.File(path))) {
             load(new java.io.File(path));
         }
         String preset = intent.getStringExtra("search");
@@ -373,6 +394,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void showRoots() {
         currentDir = null;
+        bucketKind = null;
+        bucketItems.clear();
         exitSelection();
         applyingHome = true;
         adapter.submit(roots());
@@ -388,6 +411,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void load(File dir) {
         currentDir = dir;
+        bucketKind = null;
+        bucketItems.clear();
         applyingHome = false;
         Prefs.putString(Prefs.KEY_LAST_DIR, dir.getAbsolutePath());
         exitSelection();
@@ -457,6 +482,131 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         });
     }
 
+    /** Title for a bucket kind. */
+    private String bucketLabel(String kind) {
+        switch (kind) {
+            case com.zfile.app.media.MediaBuckets.DOCUMENT:
+                return getString(R.string.bucket_documents);
+            case com.zfile.app.media.MediaBuckets.IMAGE:
+                return getString(R.string.bucket_images);
+            case com.zfile.app.media.MediaBuckets.VIDEO:
+                return getString(R.string.bucket_videos);
+            case com.zfile.app.media.MediaBuckets.ARCHIVE:
+                return getString(R.string.bucket_archives);
+            default:
+                return getString(R.string.bucket_music);
+        }
+    }
+
+    /**
+     * Opens a media bucket as if it were a folder: same toolbar, same selection model,
+     * same bottom bar. The only difference is where the rows come from.
+     */
+    private void loadBucket(String kind) {
+        bucketKind = kind;
+        currentDir = null;
+        applyingHome = false;
+        bucketItems.clear();
+        bucketTotal = 0;
+        bucketBytes = 0;
+        bucketLoading = false;
+        exitSelection();
+        applyLayoutManager();
+        buildCrumb();
+        adapter.submit(new ArrayList<>());
+        emptyView.setVisibility(View.GONE);
+        status.setText(R.string.loading);
+        updateTitle();
+        updateDisk();
+        loadBucketPage(0);
+    }
+
+    /** Pulls one page of a bucket and appends it to the list. */
+    private void loadBucketPage(final int offset) {
+        if (bucketKind == null || bucketLoading) {
+            return;
+        }
+        bucketLoading = true;
+        final String kind = bucketKind;
+        Privilege.pool().execute(() -> {
+            final int count = offset == 0
+                    ? com.zfile.app.media.MediaBuckets.count(this, kind) : bucketTotal;
+            List<FileItem> page = com.zfile.app.media.MediaBuckets.page(this, kind,
+                    offset, BUCKET_PAGE);
+            if (offset == 0 && page.isEmpty()) {
+                page = com.zfile.app.media.MediaBuckets.scan(this, kind, Integer.MAX_VALUE);
+            }
+            final List<FileItem> rows = page;
+            final int total = Math.max(count, offset + rows.size());
+            runOnUiThread(() -> {
+                bucketLoading = false;
+                if (bucketKind == null) {
+                    return;
+                }
+                bucketTotal = total;
+                for (FileItem item : rows) {
+                    bucketItems.add(item);
+                    bucketBytes += item.size;
+                }
+                if (rows.isEmpty()) {
+                    bucketTotal = bucketItems.size();
+                }
+                submitBucket();
+            });
+        });
+    }
+
+    /** Applies the current sort and hands the list to the adapter. */
+    private void submitBucket() {
+        final int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
+        final boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
+        Collections.sort(bucketItems, (a, b) -> {
+            int c;
+            switch (sort) {
+                case 1:
+                    c = Long.compare(a.size, b.size);
+                    break;
+                case 2:
+                    c = Long.compare(a.modified, b.modified);
+                    break;
+                case 3:
+                    c = extensionOfName(a.name).compareTo(extensionOfName(b.name));
+                    break;
+                default:
+                    c = a.name.compareToIgnoreCase(b.name);
+                    break;
+            }
+            return desc ? -c : c;
+        });
+        adapter.submit(new ArrayList<>(bucketItems));
+        emptyView.setText(R.string.empty_dir);
+        emptyView.setVisibility(bucketItems.isEmpty() ? View.VISIBLE : View.GONE);
+        status.setText(getString(R.string.bucket_progress, bucketItems.size(), bucketTotal,
+                Formatter.formatShortFileSize(this, bucketBytes)));
+        updateTitle();
+    }
+
+    /** Called from the scroll listener: pull the next page near the end. */
+    private void maybeLoadBucketMore() {
+        if (bucketKind == null || bucketLoading) {
+            return;
+        }
+        if (bucketItems.size() >= bucketTotal && bucketTotal > 0) {
+            return;
+        }
+        RecyclerView.LayoutManager lm = list.getLayoutManager();
+        int lastPos;
+        if (lm instanceof GridLayoutManager) {
+            lastPos = ((GridLayoutManager) lm).findLastVisibleItemPosition();
+        } else if (lm instanceof LinearLayoutManager) {
+            lastPos = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
+        } else {
+            return;
+        }
+        if (lastPos >= adapter.getItemCount() - 18) {
+            loadBucketPage(bucketItems.size());
+        }
+    }
     private void navigateTo(String path) {
         File f = new File(path);
         if (Fs.exists(f)) {
@@ -473,6 +623,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         if (inSearch) {
             exitSearch();
+            return;
+        }
+        if (bucketKind != null) {
+            showRoots();
             return;
         }
         if (currentDir == null) {
@@ -510,7 +664,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void buildCrumb() {
         crumb.removeAllViews();
-        addCrumb(getString(R.string.home), ROOTS_MARKER, currentDir == null);
+        addCrumb(getString(R.string.home), ROOTS_MARKER,
+                currentDir == null && bucketKind == null);
+        if (bucketKind != null) {
+            addCrumbSeparator();
+            addCrumb(bucketLabel(bucketKind), null, true);
+            crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
+            return;
+        }
         if (currentDir != null) {
             String path = currentDir.getAbsolutePath();
             if ("/".equals(path)) {
@@ -839,6 +1000,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             status.setText(getString(R.string.status_selected, adapter.selection().size()));
         } else if (inSearch) {
             toolbar.setTitle("🔍 " + searchQuery);
+        } else if (bucketKind != null) {
+            toolbar.setTitle(bucketLabel(bucketKind) + "  ▾");
+            attachTitleClick();
         } else if (currentDir != null) {
             String n = displayName(currentDir);
             toolbar.setTitle(n + "  ▾");
@@ -976,10 +1140,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
         if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
-            Intent bucket = new Intent(this, BucketActivity.class);
-            bucket.putExtra(BucketActivity.EXTRA_KIND,
-                    com.zfile.app.media.MediaBuckets.kindOf(item.path));
-            startActivity(bucket);
+            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(item.path));
             return;
         }
         if (item.dir) {
@@ -1080,10 +1241,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     /** Text in our editor, everything else through the platform default handler. */
     private void openWith(FileItem item) {
         if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
-            Intent b = new Intent(this, BucketActivity.class);
-            b.putExtra(BucketActivity.EXTRA_KIND,
-                    com.zfile.app.media.MediaBuckets.kindOf(item.path));
-            startActivity(b);
+            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(item.path));
             return;
         }
         com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
@@ -1139,7 +1297,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private boolean onMenu(MenuItem mi) {
         int id = mi.getItemId();
         if (id == R.id.action_refresh) {
-            if (currentDir != null) {
+            if (bucketKind != null) {
+                loadBucket(bucketKind);
+            } else if (currentDir != null) {
                 load(currentDir);
             } else {
                 showRoots();
@@ -1669,7 +1829,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
     private void setSort(int sort) {
         Prefs.putInt(Prefs.KEY_SORT, sort);
-        if (currentDir != null) {
+        if (bucketKind != null) {
+            submitBucket();
+        } else if (currentDir != null) {
             load(currentDir);
         }
     }

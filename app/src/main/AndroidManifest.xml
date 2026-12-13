@@ -36,13 +36,7 @@
         android:enableOnBackInvokedCallback="false"
         android:supportsRtl="true"
         android:theme="@style/Theme.ZFile">
-
-        <activity
-            android:name=".BucketActivity"
-            android:exported="false"
-            android:parentActivityName=".MainActivity" />
-
-        <activity
+<activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
