@@ -2,6 +2,55 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.0
+
+- The editor can find and replace: next/previous match, replace one, replace all,
+  with a match counter in the status bar.
+
+## 0.19.5
+
+- The floating button no longer appears on the home page or inside a media bucket.
+- Every item sheet gains "open containing folder", which jumps to the parent and
+  selects the file.
+- Long-pressing a search hit reveals it in its folder.
+
+## 0.19.4
+
+- Media buckets open inside the browser like folders: same toolbar, selection bar,
+  status bar and file operations. The separate bucket screen is gone.
+
+## 0.19.3
+
+- Internal storage, the root and Android/data behave as entry points: they open, but
+  refuse file operations.
+- Bucket contents are ordinary files: view mode and sort are switchable, and a long
+  press offers the full operation sheet.
+- Nothing caps a bucket; lists page through the whole collection.
+
+## 0.19.2
+
+- Long-pressing an icon selects the item in grid view.
+- Home buckets carry their own glyphs and cannot be operated on as folders.
+- Bucket lists page instead of stopping at 2000 rows.
+
+## 0.19.1
+
+- Tapping the icon in grid view opens the item instead of entering multi-select.
+
+## 0.19.0
+
+- One opening path for every entry point: text to the built-in editor, everything
+  else to the platform default handler, with a chooser only as a fallback. Files that
+  cannot be read directly are exported to the app cache first, and that cache is
+  pruned.
+- The editor appears in the system open-with list, opens read only with a padlock in
+  the toolbar, and writes through the shell after an explicit unlock.
+- The view/sort panel highlights a pick immediately.
+- The index has a master switch and an auto refresh interval.
+- The crumb root is Home, /system is gone, /data became Android/data, and the home
+  page is a grid of MediaStore buckets.
+- Larger icons in both grid and list; copy appends to the clipboard.
+
 ## 0.18.4
 
 - The index service refuses a second build while one is running and says so.

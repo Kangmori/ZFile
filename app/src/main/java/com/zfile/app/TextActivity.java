@@ -41,6 +41,7 @@ public class TextActivity extends AppCompatActivity {
     public static final String EXTRA_NAME = "name";
 
     private static final long SHELL_WRITE_LIMIT = 512L * 1024;
+    private static final int MENU_FIND = 0x0F1D;
 
     private String path;
     private EditText editor;
@@ -56,6 +57,11 @@ public class TextActivity extends AppCompatActivity {
     private android.view.MenuItem lockItem;
     /** Set when the file came in as a content:// or file:// uri from another app. */
     private android.net.Uri incoming;
+
+    private View findBar;
+    private EditText findInput;
+    private EditText replaceInput;
+    private TextView findStatus;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -82,6 +88,15 @@ public class TextActivity extends AppCompatActivity {
         toolbar.setNavigationIcon(R.drawable.ic_up);
         toolbar.setNavigationOnClickListener(v -> confirmExit());
         toolbar.inflateMenu(R.menu.text);
+        toolbar.getMenu().add(0, MENU_FIND, 1, R.string.menu_find)
+                .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
+        toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == MENU_FIND) {
+                toggleFindBar();
+                return true;
+            }
+            return false;
+        });
         lockItem = toolbar.getMenu().findItem(R.id.action_lock);
         lockItem.setOnMenuItemClickListener(item -> {
             toggleLock();
@@ -126,6 +141,31 @@ public class TextActivity extends AppCompatActivity {
                     dirty = d;
                     updateStatus();
                 }
+            }
+        });
+
+        findBar = findViewById(R.id.findBar);
+        findInput = findViewById(R.id.findInput);
+        replaceInput = findViewById(R.id.replaceInput);
+        findStatus = status;
+
+        findViewById(R.id.findClose).setOnClickListener(v -> toggleFindBar());
+        findViewById(R.id.findNext).setOnClickListener(v -> findStep(1));
+        findViewById(R.id.findPrev).setOnClickListener(v -> findStep(-1));
+        findViewById(R.id.replaceOne).setOnClickListener(v -> replaceCurrent());
+        findViewById(R.id.replaceAll).setOnClickListener(v -> replaceAll());
+        findInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                findStep(1);            // jumping as you type is what people expect
             }
         });
 
@@ -221,6 +261,124 @@ public class TextActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void toggleFindBar() {
+        boolean show = findBar.getVisibility() != View.VISIBLE;
+        findBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            findInput.requestFocus();
+            findInput.setSelection(findInput.getText().length());
+            findStep(1);
+        } else {
+            hideKeyboard();
+            findInput.clearFocus();
+            replaceInput.clearFocus();
+        }
+    }
+
+    /** Moves the selection to the next (or previous) occurrence, wrapping around. */
+    private void findStep(int direction) {
+        if (editor == null) {
+            return;
+        }
+        String needle = findInput.getText().toString();
+        String hay = editor.getText().toString();
+        if (needle.isEmpty()) {
+            updateStatus();
+            return;
+        }
+        int total = countMatches(hay, needle);
+        if (total == 0) {
+            status.setText(getString(R.string.find_none));
+            return;
+        }
+        int from = editor.getSelectionEnd();
+        if (from < 0) {
+            from = 0;
+        }
+        int at;
+        if (direction > 0) {
+            at = hay.indexOf(needle, from);
+            if (at < 0) {
+                at = hay.indexOf(needle);
+            }
+        } else {
+            int start = Math.max(0, editor.getSelectionStart() - 1);
+            at = hay.lastIndexOf(needle, start);
+            if (at < 0) {
+                at = hay.lastIndexOf(needle);
+            }
+        }
+        if (at < 0) {
+            status.setText(getString(R.string.find_none));
+            return;
+        }
+        editor.requestFocus();
+        editor.setSelection(at, at + needle.length());
+        int index = countMatches(hay.substring(0, at), needle) + 1;
+        status.setText(getString(R.string.find_count, index, total));
+    }
+
+    private static int countMatches(String hay, String needle) {
+        if (needle.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        int at = hay.indexOf(needle);
+        while (at >= 0) {
+            count++;
+            at = hay.indexOf(needle, at + needle.length());
+        }
+        return count;
+    }
+
+    /** Replaces the current selection when it matches, otherwise jumps to one first. */
+    private void replaceCurrent() {
+        if (locked) {
+            toast(getString(R.string.find_readonly));
+            return;
+        }
+        String needle = findInput.getText().toString();
+        if (needle.isEmpty()) {
+            return;
+        }
+        int start = editor.getSelectionStart();
+        int end = editor.getSelectionEnd();
+        String selected = editor.getText().toString()
+                .substring(Math.max(0, start), Math.max(0, end));
+        if (!needle.equals(selected)) {
+            findStep(1);
+            start = editor.getSelectionStart();
+            end = editor.getSelectionEnd();
+            selected = editor.getText().toString()
+                    .substring(Math.max(0, start), Math.max(0, end));
+            if (!needle.equals(selected)) {
+                return;
+            }
+        }
+        editor.getText().replace(start, end, replaceInput.getText().toString());
+        findStep(1);
+    }
+
+    private void replaceAll() {
+        if (locked) {
+            toast(getString(R.string.find_readonly));
+            return;
+        }
+        String needle = findInput.getText().toString();
+        if (needle.isEmpty()) {
+            return;
+        }
+        String hay = editor.getText().toString();
+        int total = countMatches(hay, needle);
+        if (total == 0) {
+            status.setText(getString(R.string.find_none));
+            return;
+        }
+        String replaced = hay.replace(needle, replaceInput.getText().toString());
+        editor.setText(replaced);
+        toast(getString(R.string.replaced_count, total));
+        findStep(1);
+    }
     private void load() {
         Privilege.pool().execute(() -> {
             String text = null;
