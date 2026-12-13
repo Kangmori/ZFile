@@ -118,6 +118,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         adapter.setItemSize(Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1));
         applyLayoutManager();
         list.setAdapter(adapter);
+        // big folders: no change animations, a deeper view cache and a fixed size list
+        list.setItemAnimator(null);
+        list.setHasFixedSize(true);
+        list.setItemViewCacheSize(24);
+        list.getRecycledViewPool().setMaxRecycledViews(0, 32);
+        list.getRecycledViewPool().setMaxRecycledViews(1, 32);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {

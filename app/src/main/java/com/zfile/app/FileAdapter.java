@@ -59,6 +59,13 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
+        setHasStableIds(true);          // rows keep their identity while scrolling
+    }
+
+    @Override
+    public long getItemId(int position) {
+        long h = items.get(position).path.hashCode();
+        return h * 31L + (items.get(position).dir ? 1 : 0);
     }
 
     /** Emphasises these characters inside every row name; null clears it. */
@@ -85,7 +92,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
                 ? java.util.Collections.<String>emptySet()
                 : new java.util.HashSet<>(paths);
         clipCut = cut;
-        notifyDataSetChanged();
+        notifyDataSetChanged();         // the dim applies per row, cheap enough here
     }
 
     public void setViewMode(int mode) {
@@ -109,11 +116,44 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         return java.util.Collections.unmodifiableList(items);
     }
 
+    /**
+     * Replaces the rows. Large folders get a real diff so only the rows that actually
+     * changed are rebound; small ones take the cheap path.
+     */
     public void submit(List<FileItem> list) {
-        items.clear();
-        items.addAll(list);
+        final List<FileItem> old = new ArrayList<>(items);
+        final List<FileItem> next = new ArrayList<>(list);
         selected.clear();
-        notifyDataSetChanged();
+        items.clear();
+        items.addAll(next);
+        if (old.size() + next.size() < 400) {
+            notifyDataSetChanged();
+            return;
+        }
+        androidx.recyclerview.widget.DiffUtil.calculateDiff(new androidx.recyclerview.widget.DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return old.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return next.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(int o, int n) {
+                return old.get(o).path.equals(next.get(n).path);
+            }
+
+            @Override
+            public boolean areContentsTheSame(int o, int n) {
+                FileItem a = old.get(o);
+                FileItem b = next.get(n);
+                return a.size == b.size && a.modified == b.modified && a.dir == b.dir
+                        && a.name.equals(b.name) && a.iconRes == b.iconRes;
+            }
+        }, false).dispatchUpdatesTo(this);
     }
 
     /** Number of children of a directory, once known. */
