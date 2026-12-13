@@ -311,6 +311,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     // ------------------------------------------------------------- navigation
 
+    /** Entries that only lead somewhere else: buckets and the three roots. */
+    private static boolean isEntry(FileItem item) {
+        return item.iconRes != 0 || com.zfile.app.media.MediaBuckets.isBucket(item.path);
+    }
+
     private FileItem bucket(String kind, int label, int icon) {
         return new FileItem(com.zfile.app.media.MediaBuckets.SCHEME + kind,
                 getString(label), true, 0, 0, false, icon);
@@ -326,7 +331,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         File ext = Environment.getExternalStorageDirectory();
         if (ext != null) {
             out.add(new FileItem(ext.getAbsolutePath(), getString(R.string.internal_storage),
-                    true, 0, ext.lastModified(), false));
+                    true, 0, ext.lastModified(), false, R.drawable.ic_gate_device));
         }
         try {
             for (File d : getExternalFilesDirs(null)) {
@@ -355,11 +360,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
         } catch (Throwable ignored) {
         }
-        out.add(new FileItem("/", getString(R.string.root_dir), true, 0, 0, false));
+        out.add(new FileItem("/", getString(R.string.root_dir), true, 0, 0, false,
+                R.drawable.ic_gate_root));
         File androidData = new File("/sdcard/Android/data");
         if (Privilege.shell() != null && Fs.exists(androidData)) {
             out.add(new FileItem(androidData.getAbsolutePath(),
-                    getString(R.string.android_data), true, 0, androidData.lastModified(), false));
+                    getString(R.string.android_data), true, 0, androidData.lastModified(), false,
+                    R.drawable.ic_gate_android));
         }
         return out;
     }
@@ -855,6 +862,30 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
      * Adds paths to the clipboard. Copy appends — the button means "add to the
      * clipboard", not "replace it" — while cut starts a fresh move batch.
      */
+    /** Read-only view of the clipboard, for screens that are not the browser. */
+    static List<String> clipPaths() {
+        return Collections.unmodifiableList(clip);
+    }
+
+    static boolean clipIsCut() {
+        return clipCut;
+    }
+
+    /** Adds paths to the clipboard from another screen. */
+    static void clipAdd(List<String> paths, boolean cut) {
+        if (cut) {
+            clip.clear();
+            clipCut = true;
+        } else if (clipCut) {
+            clip.clear();
+            clipCut = false;
+        }
+        for (String p : paths) {
+            if (!clip.contains(p)) {
+                clip.add(p);
+            }
+        }
+    }
     private void addToClipboard(List<String> paths, boolean cut) {
         if (paths.isEmpty()) {
             return;
@@ -966,8 +997,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     public void onLongClick(FileItem item) {
-        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
-            return;                 // buckets are views, not files: no file actions
+        if (isEntry(item)) {
+            return;                 // entry points are not files: no file actions
         }
         if (selecting) {
             toggleSelection(item);
@@ -979,7 +1010,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     /** Long press on the icon enters multi-select directly, in every view mode. */
     @Override
     public void onIconLongClick(FileItem item) {
-        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
+        if (isEntry(item)) {
             return;
         }
         if (!selecting) {
@@ -996,7 +1027,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void toggleSelection(FileItem item) {
-        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
+        if (isEntry(item)) {
             return;
         }
         if (!selecting) {

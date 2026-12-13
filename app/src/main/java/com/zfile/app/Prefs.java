@@ -44,6 +44,9 @@ public final class Prefs {
     public static final String KEY_CONFIRM_OVERWRITE = "confirm_overwrite";
     public static final String KEY_PDF_THUMBS = "pdf_thumbs";
     public static final String KEY_ITEM_SIZE = "item_size";
+    public static final String KEY_BUCKET_VIEW = "bucket_view";
+    public static final String KEY_BUCKET_SORT = "bucket_sort";
+    public static final String KEY_BUCKET_DESC = "bucket_desc";
     public static final String KEY_7Z_SOLID = "7z_solid";
     public static final String KEY_COMPRESS_LEVEL = "compress_level";
     public static final String KEY_SEARCH_ENGINE = "search_engine";
