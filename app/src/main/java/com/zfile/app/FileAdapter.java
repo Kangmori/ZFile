@@ -53,10 +53,18 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     private boolean clipCut;
     private float fontScale = 1f;
     private int itemSize = 1;
+    /** Text to emphasise inside row names, used by search results. */
+    private String highlight;
     private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
 
     public FileAdapter(Listener listener) {
         this.listener = listener;
+    }
+
+    /** Emphasises these characters inside every row name; null clears it. */
+    public void setHighlight(String text) {
+        highlight = text == null || text.isEmpty() ? null : text;
+        notifyDataSetChanged();
     }
 
     /** 0 = compact, 1 = normal, 2 = tall. */
@@ -201,6 +209,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     public void onBindViewHolder(@NonNull VH h, int position) {
         FileItem item = items.get(position);
         h.name.setText(item.name);
+        applyHighlight(h);
         h.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
                 16 * fontScale);
         h.itemView.setTag(R.id.tag_path, item.path);
@@ -345,6 +354,30 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         h.icon.setImageBitmap(bmp);
         h.icon.setVisibility(View.VISIBLE);
         h.chip.setVisibility(View.GONE);
+    }
+
+    /** Paints the search term inside the row name so hits are obvious at a glance. */
+    private void applyHighlight(VH h) {
+        CharSequence text = h.name.getText();
+        if (highlight == null || text == null || text.length() == 0) {
+            h.name.setText(text);
+            return;
+        }
+        String body = text.toString();
+        String needle = highlight.toLowerCase(Locale.ROOT);
+        String lower = body.toLowerCase(Locale.ROOT);
+        android.text.SpannableString span = new android.text.SpannableString(body);
+        int at = lower.indexOf(needle);
+        boolean any = false;
+        while (at >= 0) {
+            span.setSpan(new android.text.style.BackgroundColorSpan(0x6643A047), at,
+                    at + needle.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at,
+                    at + needle.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            any = true;
+            at = lower.indexOf(needle, at + needle.length());
+        }
+        h.name.setText(any ? span : body);
     }
 
     private static int folderIconRes() {

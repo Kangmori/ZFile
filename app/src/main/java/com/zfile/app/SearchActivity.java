@@ -231,6 +231,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         final AtomicBoolean mine = new AtomicBoolean(false);
         token = mine;
         found = 0;
+        markHighlight();
         adapter.submit(new ArrayList<>());
         empty.setVisibility(View.GONE);
         if (query.isEmpty()) {
@@ -443,6 +444,13 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     }
 
     // --------------------------------------------------------------- results
+
+    /** Keeps the adapter told which term to emphasise. */
+    private void markHighlight() {
+        if (adapter != null && input != null) {
+            adapter.setHighlight(input.getText().toString().trim());
+        }
+    }
 
     @Override
     public void onClick(FileItem item) {
