@@ -5,21 +5,12 @@
     <string name="about">关于</string>
 
     <string name="root_dir">根目录</string>
-    <string name="storage">存储</string>
     <string name="internal_storage">内部存储</string>
 
-    <string name="menu_sort">排序</string>
-    <string name="menu_sort_name">名称</string>
-    <string name="menu_sort_size">大小</string>
-    <string name="menu_sort_date">日期</string>
-    <string name="menu_sort_asc">升序</string>
-    <string name="menu_sort_desc">降序</string>
-    <string name="menu_hidden">显示隐藏文件</string>
     <string name="menu_new_folder">新建文件夹</string>
     <string name="menu_extract">解压到当前目录</string>
     <string name="menu_compress">压缩</string>
     <string name="menu_copy">复制</string>
-    <string name="menu_move">移动</string>
     <string name="menu_paste">粘贴</string>
     <string name="menu_delete">删除</string>
     <string name="menu_rename">重命名</string>
@@ -39,7 +30,6 @@
     <string name="privilege_state_shizuku_no_perm">Shizuku 已连接——尚未授权</string>
     <string name="privilege_state_shizuku_missing">未找到 Shizuku</string>
     <string name="privilege_grant">申请 Shizuku 授权</string>
-    <string name="privilege_open_manager">打开 Shizuku</string>
 
     <string name="setting_language">语言</string>
     <string name="setting_theme">主题</string>
@@ -48,7 +38,6 @@
     <string name="theme_dark">深色</string>
     <string name="setting_privilege">特权访问</string>
     <string name="setting_show_hidden">显示隐藏文件</string>
-    <string name="setting_grid">网格视图</string>
 
     <string name="all_files_title">完全访问存储</string>
     <string name="all_files_message">ZFile 需要“所有文件访问权限”才能管理应用沙箱之外的压缩包与目录。</string>
@@ -62,17 +51,13 @@
     <string name="folder_name">文件夹名称</string>
     <string name="empty_dir">此文件夹为空</string>
     <string name="need_privilege">此目录在应用沙箱之外，需开启 Root 或 Shizuku 才能读写。</string>
-    <string name="shell_ready">正在通过 %1$s 浏览</string>
     <string name="loading">加载中…</string>
     <string name="selected_count">已选 %1$d 项</string>
     <string name="toast_copied">已复制 %1$d 项</string>
     <string name="toast_moved">已移动 %1$d 项</string>
     <string name="toast_deleted">已删除 %1$d 项</string>
     <string name="toast_failed">失败：%1$s</string>
-    <string name="toast_no_privilege">权限不足——请开启 Root 或 Shizuku</string>
-    <string name="extracting">正在解压…</string>
     <string name="extracted">已解压 %1$d 个文件到 %2$s</string>
-    <string name="compressing">正在压缩…</string>
     <string name="compressed">已生成 %1$s</string>
     <string name="extract_here">解压到当前目录</string>
     <string name="compressed_name">压缩包</string>
@@ -87,15 +72,10 @@
     <string name="overwrite_skip">跳过已存在</string>
     <string name="overwrite_yes">覆盖</string>
     <string name="compress_format">压缩格式</string>
-    <string name="format_zip">ZIP (.zip)</string>
-    <string name="format_7z">7-Zip (.7z)</string>
-    <string name="unsupported_archive">不支持的压缩格式</string>    <string name="storage_roots">存储</string>
     <string name="menu_home">回到存储目录</string>
     <string name="menu_jump">跳转到路径</string>
     <string name="menu_bookmark">收藏当前目录</string>
     <string name="menu_bookmarks">收藏夹</string>
-    <string name="menu_grid">网格视图</string>
-    <string name="menu_list">列表视图</string>
     <string name="menu_invert">反选</string>
     <string name="menu_cut">剪切</string>
     <string name="menu_up">上一级</string>
@@ -111,27 +91,24 @@
     <string name="extract_all">全部解压</string>
     <string name="select_all">全选</string>
     <string name="dir_size">目录大小：%1$s</string>
-    <string name="calc_size">正在统计…</string>    <string name="more">更多</string>
+    <string name="calc_size">正在统计…</string>
+    <string name="more">更多</string>
     <string name="multi_select">多选</string>
-    <string name="fav_add">收藏</string>
     <string name="fav_remove">移除收藏</string>
     <string name="menu_search">搜索</string>
     <string name="search_hint">文件名包含…</string>
     <string name="search_empty">此目录树中没有匹配项</string>
     <string name="password_optional">密码（留空不加密）</string>
     <string name="level_store">仅存储</string>
-    <string name="level_normal">压缩</string>    <string name="archive_name">压缩包名称</string>
+    <string name="level_normal">压缩</string>
+    <string name="archive_name">压缩包名称</string>
     <string name="compress_level">压缩级别</string>
     <string name="level_fast">快速</string>
     <string name="level_max">极限</string>
     <string name="encrypt_names">加密文件名（7z）</string>
     <string name="rename_single_only">请只选中一个项目再重命名</string>
-    <string name="file_exists">同名文件已存在</string>    <string name="create_archive">创建压缩包</string>
-    <string name="menu_recent">最近访问</string>
-    <string name="recent_empty">暂无最近访问</string>
-    <string name="clear">清空</string>
+    <string name="file_exists">同名文件已存在</string>
     <string name="opening">正在打开…</string>
-    <string name="not_archive">不是压缩包</string>
     <string name="setting_thumbnails">缩略图</string>
     <string name="setting_chip">文件类型色块</string>
     <string name="setting_folder_style">文件夹图标风格</string>
@@ -139,8 +116,8 @@
     <string name="folder_outline">线性</string>
     <string name="folder_duotone">双色</string>
     <string name="setting_dynamic_color">动态取色（Android 12+）</string>
-    <string name="setting_appearance">外观</string>
-    <string name="opening_entry">正在解出 %1$s…</string>    <string name="menu_view">查看与排序</string>
+    <string name="opening_entry">正在解出 %1$s…</string>
+    <string name="menu_view">查看与排序</string>
     <string name="vs_view">查看</string>
     <string name="vs_sort">排序</string>
     <string name="view_detail">详细</string>
@@ -158,15 +135,12 @@
     <string name="chip_archives">压缩包</string>
     <string name="chip_media">图片视频</string>
     <string name="chip_docs">文档</string>
-    <string name="chip_fast_on">⚡ 索引搜索</string>
-    <string name="chip_fast_off">🐢 遍历磁盘</string>
     <string name="searching">正在搜索 · %1$s</string>
     <string name="searching_count">已找到 %1$d 项 · 已扫描 %2$d</string>
     <string name="search_done">找到 %1$d 项 · 扫描 %2$d 项 · 已完成 · %3$s</string>
     <string name="engine_index">🗂 本地索引</string>
     <string name="engine_mediastore">⚡ 系统媒体索引</string>
     <string name="engine_walk">🐢 遍历磁盘</string>
-    <string name="index_empty">索引为空——到 设置 › 搜索索引 里建立</string>
     <string name="file_too_large">文件太大，编辑器不打开</string>
     <string name="editor_wrap">换行</string>
     <string name="editor_save">保存</string>
@@ -180,10 +154,7 @@
     <string name="index_build">立即建立索引</string>
     <string name="index_rebuild">重建索引</string>
     <string name="index_running">正在建立索引…</string>
-    <string name="index_built">%1$s 条记录</string>
     <string name="index_not_built">未建立</string>
-    <string name="index_progress">%1$s 条记录 · %2$s 个目录</string>
-    <string name="index_building">首次使用，正在建立本地索引…</string>
     <string name="install_title">安装 %1$s</string>
     <string name="install_system">系统安装器</string>
     <string name="install_silent">静默安装（Shizuku）</string>
@@ -196,11 +167,8 @@
     <string name="index_deleted">索引已删除</string>
     <string name="setting_index_all">索引全部文件</string>
     <string name="index_size">%1$s · %2$s</string>
-    <string name="setting_index_auto">启动时自动建立索引</string>
-    <string name="index_rebuild_hint">常见目录会自动更新；大批量变动后建议重建。</string>
     <string name="index_incomplete">未完成——请重建</string>
     <string name="index_strip">正在建立索引… 已处理 %1$s 项</string>
-    <string name="index_strip_rescan">正在更新索引… 已处理 %1$s 项</string>
     <string name="index_notif_channel">索引</string>
     <string name="index_notif_title">正在建立文件索引</string>
     <string name="index_notif_title_rescan">正在更新文件索引</string>
@@ -210,16 +178,8 @@
     <string name="index_age_min">索引更新于 %1$d 分钟前</string>
     <string name="index_age_hour">索引更新于 %1$d 小时前</string>
     <string name="index_age_day">索引更新于 %1$d 天前</string>
-    <string name="index_stale">索引已 %1$d 天未更新 · 点击刷新</string>
     <string name="index_running_status">索引中… 已处理 %1$s 项</string>
     <string name="index_rescan">更新索引（不中断查询）</string>
-    <string name="menu_index">索引</string>
-    <string name="on">ON</string>
-    <string name="off">OFF</string>
-    <string name="index_scope">范围：%1$s</string>
-    <string name="index_scope_all">全部文件</string>
-    <string name="index_scope_common">常见文件</string>
-    <string name="menu_index_desc">索引状态与维护</string>
     <string name="section_ui">用户界面</string>
     <string name="section_files">文件管理</string>
     <string name="section_permissions">权限设置</string>
@@ -227,7 +187,6 @@
     <string name="setting_view">显示方式</string>
     <string name="setting_sort">排列方式</string>
     <string name="setting_sort_desc">倒序排列</string>
-    <string name="setting_more">关于</string>
     <string name="index_last_built">上次建立</string>
     <string name="loc_section_fav">收藏</string>
     <string name="loc_section_common">常用位置</string>
@@ -258,12 +217,7 @@
     <string name="reset_defaults">恢复默认设置</string>
     <string name="reset_done">已恢复默认设置</string>
     <string name="reset_confirm">把所有设置项恢复为默认值？文件和索引不受影响。</string>
-    <string name="open_in_editor">用本程序打开</string>
-    <string name="open_other_app">其他应用…</string>
-    <string name="clip_expand">展开查看</string>
-    <string name="clip_remove">移除</string>
     <string name="clip_count">剪贴板：%1$d 个文件 · %2$d 个文件夹</string>
-    <string name="clip_first_n">仅列出前 %1$d 项</string>
     <string name="clip_more">共 %1$d 项</string>
     <string name="menu_paste_short">粘贴</string>
     <string name="zip_confirm">把 %1$s 打包成 zip 放到当前目录？</string>
@@ -282,8 +236,6 @@
     <string name="font_large">大</string>
     <string name="setting_delete_after_compress">压缩后删除源文件</string>
     <string name="setting_confirm_overwrite">覆盖前确认</string>
-    <string name="setting_open_in_archive">压缩文档内直接打开文件</string>
-    <string name="disk_usage">剩余 %1$s</string>
     <string name="setting_pdf_thumbs">PDF 缩略图</string>
     <string name="setting_item_size">列表项目大小</string>
     <string name="size_compact">紧凑</string>
@@ -298,9 +250,7 @@
     <string name="disk_text">%1$s 可用 / %2$s</string>
     <string name="index_busy">正在建立索引，请稍候</string>
     <string name="no_app_for_type">没有可以打开这种文件的应用</string>
-    <string name="export_cache">打开用的临时文件</string>
-    <string name="export_clear">清理临时文件</string>
-    <string name="export_cleared">临时文件已清理</string>    <string name="editor_readonly">只读</string>
+    <string name="editor_readonly">只读</string>
     <string name="editor_editable">可编辑</string>
     <string name="editor_unlock">允许编辑</string>
     <string name="editor_lock">重新锁定</string>
@@ -334,4 +284,5 @@
     <string name="android_data">Android/data</string>
     <string name="status_count">%1$d 项</string>
     <string name="bucket_progress">%1$d / %2$d · %3$s</string>
+    <string name="menu_open_parent">打开文件所在目录</string>
 </resources>

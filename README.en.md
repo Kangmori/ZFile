@@ -79,6 +79,20 @@ fts (tok)                    -- contentless; tokens = name + CJK bigrams
 - **Measured on a real device**: 15 604 directories + 68 774 files → **71 261 rows**, **56 s**, **39 MB**
 - One background-priority thread, per-directory chunks, commit every 2000 rows
 
+### Home and buckets
+
+The first breadcrumb is **Home**, a launcher screen rather than a folder:
+
+```
+Music · Documents · Pictures · Videos · Archives    backed by MediaStore
+Internal storage · Root · Android/data              filesystem entry points
+```
+
+Entry cards refuse file operations (no long press, no selection). Once opened they behave
+like any folder: the three toolbar buttons, multi-select, copy/cut/delete/rename, view and
+sort, the bottom bar — all the same. Bucket lists page through `LIMIT/OFFSET` and are not
+capped.
+
 ### Screen layout
 
 ```

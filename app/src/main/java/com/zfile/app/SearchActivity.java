@@ -463,8 +463,19 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
     }
     @Override
+    /** Long press on a hit means "show me where this file lives". */
     public void onLongClick(FileItem item) {
-        Toast.makeText(this, item.path, Toast.LENGTH_SHORT).show();
+        File parent = new File(item.path).getParentFile();
+        if (parent == null) {
+            Toast.makeText(this, item.path, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent i = new Intent(this, MainActivity.class);
+        i.putExtra("path", parent.getAbsolutePath());
+        i.putExtra("reveal", item.path);
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        startActivity(i);
+        finish();
     }
 
     @Override
@@ -474,7 +485,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
     @Override
     public void onIconLongClick(FileItem item) {
-        Toast.makeText(this, item.path, Toast.LENGTH_LONG).show();
+        onLongClick(item);
     }
 
     @Override

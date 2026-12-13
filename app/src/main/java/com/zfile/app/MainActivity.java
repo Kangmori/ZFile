@@ -63,6 +63,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private static boolean clipCut = false;
     /** True while the home page is showing, which is always a grid. */
     private boolean applyingHome;
+    /** Path to select once its folder finishes loading. */
+    private String pendingReveal;
 
     /** Non-null while a media bucket is open; the page then behaves like a folder. */
     private String bucketKind;
@@ -263,6 +265,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
         String path = intent.getStringExtra("path");
+        String reveal = intent.getStringExtra("reveal");
+        if (reveal != null && !reveal.isEmpty()) {
+            pendingReveal = reveal;
+        }
         if (com.zfile.app.media.MediaBuckets.isBucket(path)) {
             loadBucket(com.zfile.app.media.MediaBuckets.kindOf(path));
         } else if (path != null && Fs.exists(new java.io.File(path))) {
@@ -407,6 +413,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         updateDisk();
         toolbar.setTitle(getString(R.string.home) + "  ▾");
         attachTitleClick();
+        updateFab();
     }
 
     private void load(File dir) {
@@ -478,6 +485,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     });
                 }
                 updateTitle();
+                applyPendingReveal();
                     });
         });
     }
@@ -518,6 +526,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         status.setText(R.string.loading);
         updateTitle();
         updateDisk();
+        updateFab();
         loadBucketPage(0);
     }
 
@@ -988,8 +997,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void updateSelectionUi() {
         boolean on = selecting && adapter.hasSelection();
         selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        fab.setVisibility(on || !Prefs.getBool(Prefs.KEY_SHOW_FAB, true)
-                ? View.GONE : View.VISIBLE);
+        updateFab();
         toolbar.setNavigationIcon(on ? R.drawable.ic_close : R.drawable.ic_up);
         updateTitle();
     }
@@ -1101,6 +1109,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 labels.add(getString(R.string.menu_extract));
                 actions.add(() -> confirmExtract(one));
             }
+            labels.add(getString(R.string.menu_open_parent));
+            actions.add(() -> revealInParent(one));
             labels.add(getString(R.string.menu_info));
             actions.add(() -> showInfo(one));
         }
@@ -1217,6 +1227,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         labels.add(getString(R.string.menu_rename));
         actions.add(() -> promptRename(item));
+        labels.add(getString(R.string.menu_open_parent));
+        actions.add(() -> revealInParent(item));
         labels.add(getString(R.string.menu_copy));
         actions.add(() -> addToClipboard(Collections.singletonList(item.path), false));
         labels.add(getString(R.string.menu_cut));
@@ -1239,58 +1251,41 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     /** Text in our editor, everything else through the platform default handler. */
+    /** Jumps to the folder holding a file and selects it there. */
+    private void revealInParent(FileItem item) {
+        File parent = new File(item.path).getParentFile();
+        if (parent == null || !Fs.exists(parent)) {
+            toast(getString(R.string.toast_failed, item.path));
+            return;
+        }
+        pendingReveal = item.path;
+        load(parent);
+    }
+
+    /** Applied after a load: select and scroll to the revealed row. */
+    private void applyPendingReveal() {
+        if (pendingReveal == null) {
+            return;
+        }
+        final String target = pendingReveal;
+        pendingReveal = null;
+        for (FileItem it : adapter.allItems()) {
+            if (it.path.equals(target)) {
+                enterSelection(it);
+                int index = adapter.allItems().indexOf(it);
+                if (index >= 0) {
+                    list.scrollToPosition(index);
+                }
+                return;
+            }
+        }
+    }
     private void openWith(FileItem item) {
         if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
             loadBucket(com.zfile.app.media.MediaBuckets.kindOf(item.path));
             return;
         }
         com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
-    }
-    /**
-     * Opens the viewer in a freeform (floating) window when the platform honours it, and
-     * silently falls back to a normal launch when it does not. The windowing-mode setter
-     * is hidden from the SDK, so it goes through reflection.
-     */
-    private void launchSmall(Intent intent) {
-        android.os.Bundle options = null;
-        try {
-            android.app.ActivityOptions opts = android.app.ActivityOptions.makeBasic();
-            java.lang.reflect.Method m = android.app.ActivityOptions.class
-                    .getMethod("setLaunchWindowingMode", int.class);
-            m.invoke(opts, 5);                  // WINDOWING_MODE_FREEFORM
-            options = opts.toBundle();
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (options != null) {
-                startActivity(intent, options);
-            } else {
-                startActivity(intent);
-            }
-        } catch (Throwable t) {
-            try {
-                startActivity(intent);
-            } catch (Throwable t2) {
-                toast(getString(R.string.toast_failed, String.valueOf(t2)));
-            }
-        }
-    }
-    /** Only shown when nothing on the device claims the type. */
-    private void showOpenWith(final FileItem item, final Intent view) {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
-        if (!item.dir && TextEditor.isText(item.name)) {
-            labels.add(getString(R.string.open_in_editor));
-            actions.add(() -> TextEditor.open(this, item.path, item.name));
-        }
-        labels.add(getString(R.string.open_other_app));
-        actions.add(() -> startActivity(Intent.createChooser(view,
-                getString(R.string.menu_open_with))));
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(item.name)
-                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
-                .show();
     }
     // ---------------------------------------------------------------- menu
 
@@ -1617,6 +1612,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             adapter.setClip(clip, clipCut);
         }
         if (fab != null) {
+            // "new folder / new text file" only means something inside a real folder
+            boolean selecting2 = selecting && adapter.hasSelection();
+            boolean meaningful = !applyingHome && bucketKind == null;
+            fab.setVisibility(selecting2 || !Prefs.getBool(Prefs.KEY_SHOW_FAB, true)
+                    || !meaningful ? View.GONE : View.VISIBLE);
             boolean pending = !clip.isEmpty();
             fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
             fab.setContentDescription(getString(pending

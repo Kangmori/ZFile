@@ -96,6 +96,11 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         return viewMode == 2;
     }
 
+    /** Read-only view of the rows, used for reveal and selection lookups. */
+    public List<FileItem> allItems() {
+        return java.util.Collections.unmodifiableList(items);
+    }
+
     public void submit(List<FileItem> list) {
         items.clear();
         items.addAll(list);
