@@ -302,4 +302,6 @@
     <string name="encoding_saved_as">Saved as %1$s</string>
     <string name="editor_cursor">%1$d:%2$d</string>
     <string name="menu_line_numbers">Line numbers</string>
+    <string name="setting_thumb_cache">Thumbnail cache</string>
+    <string name="thumb_cache_cleared">Thumbnail cache cleared</string>
 </resources>

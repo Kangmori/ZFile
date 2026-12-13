@@ -166,6 +166,11 @@ public class SettingsSectionActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_SHOW_DATE, true));
                     build();
                 });
+        addRow(getString(R.string.setting_thumb_cache), thumbCacheLabel(), v -> {
+            com.zfile.app.media.Thumbs.clear();
+            toast(getString(R.string.thumb_cache_cleared));
+            build();
+        });
         addRow(getString(R.string.setting_pdf_thumbs),
                 Prefs.getBool(Prefs.KEY_PDF_THUMBS, true) ? "ON" : "OFF", v -> {
                     Prefs.putBool(Prefs.KEY_PDF_THUMBS,
@@ -391,6 +396,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
                     build();
                 })
                 .show();
+    }
+    private String thumbCacheLabel() {
+        return android.text.format.Formatter.formatShortFileSize(this,
+                com.zfile.app.media.Thumbs.diskBytes());
     }
     private String fontScaleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FONT_SCALE, 1)) {

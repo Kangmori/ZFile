@@ -100,7 +100,13 @@ public final class Thumbs {
         POOL.execute(() -> {
             Bitmap bmp = null;
             try {
-                bmp = decode(path, px);
+                bmp = fromDisk(path, px);
+                if (bmp == null) {
+                    bmp = decode(path, px);
+                    if (bmp != null) {
+                        toDisk(path, bmp);
+                    }
+                }
             } catch (Throwable t) {
                 App.diag("thumb failed: " + path + " -> " + t);
             }
@@ -112,6 +118,103 @@ public final class Thumbs {
         });
     }
 
+    // ------------------------------------------------------------- disk cache
+
+    /** Thumbnails survive restarts: they live in the app cache, keyed by path+mtime+size. */
+    private static final long DISK_SOFT_CAP = 64L * 1024 * 1024;
+
+    private static File diskDir() {
+        File dir = new File(App.ctx().getCacheDir(), "thumbs");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return dir;
+    }
+
+    private static File diskFile(String path, int px) {
+        File f = new File(path);
+        String key = path + "|" + f.lastModified() + "|" + f.length() + "|" + px;
+        return new File(diskDir(), sha1(key) + ".jpg");
+    }
+
+    private static String sha1(String text) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] d = md.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 10; i++) {
+                sb.append(String.format("%02x", d[i]));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString(text.hashCode());
+        }
+    }
+
+    private static Bitmap fromDisk(String path, int px) {
+        File f = diskFile(path, px);
+        if (!f.isFile() || f.length() == 0) {
+            return null;
+        }
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(in);
+            if (bmp != null) {
+                //noinspection ResultOfMethodCallIgnored
+                f.setLastModified(System.currentTimeMillis());   // LRU order
+            }
+            return bmp;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void toDisk(String path, Bitmap bmp) {
+        File f = diskFile(path, 0) == null ? null : diskFile(path, bmp.getWidth());
+        if (f == null) {
+            return;
+        }
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out);
+            trimDisk();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Drops the oldest thumbnails once the folder passes its cap. */
+    private static void trimDisk() {
+        File[] files = diskDir().listFiles();
+        if (files == null) {
+            return;
+        }
+        long total = 0;
+        for (File f : files) {
+            total += f.length();
+        }
+        if (total <= DISK_SOFT_CAP) {
+            return;
+        }
+        java.util.Arrays.sort(files, java.util.Comparator.comparingLong(File::lastModified));
+        for (File f : files) {
+            if (total <= DISK_SOFT_CAP) {
+                break;
+            }
+            total -= f.length();
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    /** Size of the thumbnail cache on disk, for the settings summary. */
+    public static long diskBytes() {
+        File[] files = diskDir().listFiles();
+        if (files == null) {
+            return 0;
+        }
+        long total = 0;
+        for (File f : files) {
+            total += f.length();
+        }
+        return total;
+    }
     private static Bitmap decode(String path, int px) {
         File f = new File(path);
         if (!f.isFile()) {
@@ -251,5 +354,12 @@ public final class Thumbs {
 
     public static void clear() {
         CACHE.evictAll();
+        File[] files = diskDir().listFiles();
+        if (files != null) {
+            for (File f : files) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
     }
 }
