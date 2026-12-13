@@ -10,6 +10,8 @@ public final class FileItem {
     public final long size;
     public final long modified;
     public final boolean hidden;
+    /** Non-zero for virtual entries such as the media buckets on the home page. */
+    public final int iconRes;
 
     public FileItem(File f) {
         this.path = f.getAbsolutePath();
@@ -18,6 +20,7 @@ public final class FileItem {
         this.size = dir ? 0 : f.length();
         this.modified = f.lastModified();
         this.hidden = f.isHidden() || this.name.startsWith(".");
+        this.iconRes = 0;
     }
 
     public FileItem(String path, String name, boolean dir, long size, long modified, boolean hidden) {
@@ -27,6 +30,18 @@ public final class FileItem {
         this.size = size;
         this.modified = modified;
         this.hidden = hidden;
+        this.iconRes = 0;
+    }
+
+    public FileItem(String path, String name, boolean dir, long size, long modified,
+                    boolean hidden, int iconRes) {
+        this.path = path;
+        this.name = name;
+        this.dir = dir;
+        this.size = size;
+        this.modified = modified;
+        this.hidden = hidden;
+        this.iconRes = iconRes;
     }
 
     public String parent() {

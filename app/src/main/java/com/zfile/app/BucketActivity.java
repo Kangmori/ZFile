@@ -5,6 +5,7 @@ import android.text.format.Formatter;
 import android.view.View;
 import android.widget.TextView;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -32,10 +33,18 @@ public class BucketActivity extends AppCompatActivity
 
     public static final String EXTRA_KIND = "kind";
 
+    /** Rows fetched per request; scrolling past the end pulls the next page. */
+    private static final int PAGE = 300;
+
     private FileAdapter adapter;
     private TextView subtitle;
     private TextView empty;
     private String kind;
+
+    private final java.util.List<FileItem> shown = new ArrayList<>();
+    private int total;
+    private boolean loading;
+    private long bytes;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -73,7 +82,23 @@ public class BucketActivity extends AppCompatActivity
         adapter.setItemSize(Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1));
         list.setAdapter(adapter);
 
-        subtitle.setText(R.string.loading);
+        RecyclerView listView = list;
+        listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy <= 0) {
+                    return;
+                }
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                if (lm instanceof GridLayoutManager) {
+                    int last = ((GridLayoutManager) lm).findLastVisibleItemPosition();
+                    if (last >= rv.getAdapter().getItemCount() - 18) {
+                        loadMore();
+                    }
+                }
+            }
+        });
+
         load();
     }
 
@@ -93,26 +118,74 @@ public class BucketActivity extends AppCompatActivity
     }
 
     private void load() {
+        loading = true;
+        subtitle.setText(R.string.loading);
         Privilege.pool().execute(() -> {
-            List<FileItem> items = MediaBuckets.list(this, kind);
-            if (items.isEmpty()) {
-                items = MediaBuckets.scan(this, kind, 500);
-            }
-            final List<FileItem> out = new ArrayList<>(items);
+            final int count = MediaBuckets.count(this, kind);
+            final List<FileItem> first = MediaBuckets.page(this, kind, 0, PAGE);
             runOnUiThread(() -> {
-                adapter.submit(out);
-                long total = 0;
-                for (FileItem it : out) {
-                    total += it.size;
+                total = Math.max(count, first.size());
+                shown.clear();
+                bytes = 0;
+                append(first);
+                loading = false;
+                if (shown.isEmpty()) {
+                    loadByScan();
+                } else {
+                    refreshSubtitle();
                 }
-                subtitle.setText(getString(R.string.status_items, out.size(),
-                        Formatter.formatShortFileSize(this, total)));
-                empty.setText(R.string.empty_dir);
-                empty.setVisibility(out.isEmpty() ? View.VISIBLE : View.GONE);
             });
         });
     }
 
+    /** Next page, requested when the list nears its end. */
+    private void loadMore() {
+        if (loading || shown.size() >= total) {
+            return;
+        }
+        loading = true;
+        final int offset = shown.size();
+        Privilege.pool().execute(() -> {
+            final List<FileItem> next = MediaBuckets.page(this, kind, offset, PAGE);
+            runOnUiThread(() -> {
+                loading = false;
+                if (next.isEmpty()) {
+                    total = shown.size();       // database has nothing further
+                    refreshSubtitle();
+                    return;
+                }
+                append(next);
+                refreshSubtitle();
+            });
+        });
+    }
+
+    /** Fallback for devices without a usable media database. */
+    private void loadByScan() {
+        Privilege.pool().execute(() -> {
+            final List<FileItem> scanned = MediaBuckets.scan(this, kind, 5000);
+            runOnUiThread(() -> {
+                total = scanned.size();
+                append(scanned);
+                refreshSubtitle();
+            });
+        });
+    }
+
+    private void append(List<FileItem> items) {
+        for (FileItem item : items) {
+            shown.add(item);
+            bytes += item.size;
+        }
+        adapter.submit(new ArrayList<>(shown));
+        empty.setText(R.string.empty_dir);
+        empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshSubtitle() {
+        subtitle.setText(getString(R.string.bucket_progress, shown.size(), total,
+                Formatter.formatShortFileSize(this, bytes)));
+    }
     @Override
     public void onClick(FileItem item) {
         OpenHelper.open(this, item.path, item.name);

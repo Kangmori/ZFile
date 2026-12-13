@@ -4,6 +4,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.provider.MediaStore;
 
+import com.zfile.app.App;
 import com.zfile.app.FileItem;
 
 import java.io.File;
@@ -47,106 +48,136 @@ public final class MediaBuckets {
         return path == null ? "" : path.substring(SCHEME.length());
     }
 
-    /** Lists the newest 2000 entries of a bucket, newest first. */
-    public static List<FileItem> list(Context ctx, String kind) {
-        if (MUSIC.equals(kind)) {
-            return fromMedia(ctx, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    MediaStore.Audio.Media.DISPLAY_NAME,
-                    MediaStore.Audio.Media.DATA,
-                    MediaStore.Audio.Media.SIZE,
-                    MediaStore.Audio.Media.DATE_MODIFIED);
+    /** Number of entries in a bucket, straight from the database. */
+    public static int count(Context ctx, String kind) {
+        android.net.Uri uri = bucketUri(kind);
+        if (uri == null) {
+            return 0;
+        }
+        try (Cursor c = ctx.getContentResolver().query(uri,
+                new String[]{"COUNT(*)"}, selectionFor(kind), argsFor(kind), null)) {
+            if (c != null && c.moveToFirst()) {
+                return c.getInt(0);
+            }
+        } catch (Throwable t) {
+            App.diag("bucket count failed: " + t);
+        }
+        return 0;
+    }
+
+    /** One page of a bucket, newest first. Pages keep scrolling past any fixed cap. */
+    public static List<FileItem> page(Context ctx, String kind, int offset, int limit) {
+        android.net.Uri uri = bucketUri(kind);
+        if (uri == null || limit <= 0) {
+            return new ArrayList<>();
+        }
+        List<FileItem> out = new ArrayList<>();
+        String order = orderFor(kind) + " LIMIT " + limit + " OFFSET " + Math.max(0, offset);
+        try (Cursor c = ctx.getContentResolver().query(uri,
+                columnsFor(kind), selectionFor(kind), argsFor(kind), order)) {
+            if (c == null) {
+                return out;
+            }
+            while (c.moveToNext()) {
+                String name = c.getString(0);
+                String path = c.getString(1);
+                if (name == null || path == null || path.isEmpty()) {
+                    continue;
+                }
+                out.add(new FileItem(path, name, false, c.getLong(2),
+                        c.getLong(3) * 1000L, false));
+            }
+        } catch (Throwable t) {
+            App.diag("bucket page failed: " + t);
+        }
+        return out;
+    }
+
+    private static android.net.Uri bucketUri(String kind) {
+        switch (kind) {
+            case MUSIC:
+                return MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            case VIDEO:
+                return MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+            case IMAGE:
+                return MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            default:
+                return MediaStore.Files.getContentUri("external");
+        }
+    }
+
+    private static String[] columnsFor(String kind) {
+        if (DOCUMENT.equals(kind) || ARCHIVE.equals(kind)) {
+            return new String[]{MediaStore.Files.FileColumns.DISPLAY_NAME,
+                    MediaStore.Files.FileColumns.DATA,
+                    MediaStore.Files.FileColumns.SIZE,
+                    MediaStore.Files.FileColumns.DATE_MODIFIED};
         }
         if (VIDEO.equals(kind)) {
-            return fromMedia(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    MediaStore.Video.Media.DISPLAY_NAME,
-                    MediaStore.Video.Media.DATA,
-                    MediaStore.Video.Media.SIZE,
-                    MediaStore.Video.Media.DATE_MODIFIED);
+            return new String[]{MediaStore.Video.Media.DISPLAY_NAME,
+                    MediaStore.Video.Media.DATA, MediaStore.Video.Media.SIZE,
+                    MediaStore.Video.Media.DATE_MODIFIED};
         }
         if (IMAGE.equals(kind)) {
-            return fromMedia(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.DATA,
-                    MediaStore.Images.Media.SIZE,
-                    MediaStore.Images.Media.DATE_MODIFIED);
+            return new String[]{MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.Images.Media.DATA, MediaStore.Images.Media.SIZE,
+                    MediaStore.Images.Media.DATE_MODIFIED};
         }
+        return new String[]{MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.DATE_MODIFIED};
+    }
+
+    private static String orderFor(String kind) {
+        if (DOCUMENT.equals(kind) || ARCHIVE.equals(kind)) {
+            return MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC";
+        }
+        if (VIDEO.equals(kind)) {
+            return MediaStore.Video.Media.DATE_MODIFIED + " DESC";
+        }
+        if (IMAGE.equals(kind)) {
+            return MediaStore.Images.Media.DATE_MODIFIED + " DESC";
+        }
+        return MediaStore.Audio.Media.DATE_MODIFIED + " DESC";
+    }
+
+    /** Extension filter for the buckets the media database has no collection for. */
+    private static String selectionFor(String kind) {
+        String[] ext = extensionsFor(kind);
+        if (ext == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ext.length; i++) {
+            if (i > 0) {
+                sb.append(" OR ");
+            }
+            sb.append(MediaStore.Files.FileColumns.DISPLAY_NAME).append(" LIKE ?");
+        }
+        return sb.toString();
+    }
+
+    private static String[] argsFor(String kind) {
+        String[] ext = extensionsFor(kind);
+        if (ext == null) {
+            return null;
+        }
+        String[] args = new String[ext.length];
+        for (int i = 0; i < ext.length; i++) {
+            args[i] = "%" + ext[i];
+        }
+        return args;
+    }
+
+    private static String[] extensionsFor(String kind) {
         if (DOCUMENT.equals(kind)) {
-            return byExtension(ctx, DOC_EXT);
+            return DOC_EXT;
         }
         if (ARCHIVE.equals(kind)) {
-            return byExtension(ctx, ARCHIVE_EXT);
+            return ARCHIVE_EXT;
         }
-        return new ArrayList<>();
+        return null;
     }
-
-    private static List<FileItem> fromMedia(Context ctx,
-                                            android.net.Uri uri,
-                                            String nameCol,
-                                            String dataCol,
-                                            String sizeCol,
-                                            String dateCol) {
-        List<FileItem> out = new ArrayList<>();
-        try (Cursor c = ctx.getContentResolver().query(uri,
-                new String[]{nameCol, dataCol, sizeCol, dateCol},
-                null, null, dateCol + " DESC")) {
-            if (c == null) {
-                return out;
-            }
-            while (c.moveToNext() && out.size() < 2000) {
-                String name = c.getString(0);
-                String path = c.getString(1);
-                if (name == null || path == null || path.isEmpty()) {
-                    continue;
-                }
-                out.add(new FileItem(path, name, false, c.getLong(2), c.getLong(3) * 1000L, false));
-            }
-        } catch (Throwable ignored) {
-        }
-        return out;
-    }
-
-    /** Files the media database has no collection for, filtered by extension. */
-    private static List<FileItem> byExtension(Context ctx, String[] extensions) {
-        List<FileItem> out = new ArrayList<>();
-        Set<String> wanted = new HashSet<>();
-        for (String e : extensions) {
-            wanted.add(e);
-        }
-        try (Cursor c = ctx.getContentResolver().query(
-                MediaStore.Files.getContentUri("external"),
-                new String[]{MediaStore.Files.FileColumns.DISPLAY_NAME,
-                        MediaStore.Files.FileColumns.DATA,
-                        MediaStore.Files.FileColumns.SIZE,
-                        MediaStore.Files.FileColumns.DATE_MODIFIED},
-                null, null,
-                MediaStore.Files.FileColumns.DATE_MODIFIED + " DESC")) {
-            if (c == null) {
-                return out;
-            }
-            while (c.moveToNext() && out.size() < 2000) {
-                String name = c.getString(0);
-                String path = c.getString(1);
-                if (name == null || path == null || path.isEmpty()) {
-                    continue;
-                }
-                String lower = name.toLowerCase(Locale.ROOT);
-                boolean match = false;
-                for (String e : wanted) {
-                    if (lower.endsWith(e)) {
-                        match = true;
-                        break;
-                    }
-                }
-                if (!match) {
-                    continue;
-                }
-                out.add(new FileItem(path, name, false, c.getLong(2), c.getLong(3) * 1000L, false));
-            }
-        } catch (Throwable ignored) {
-        }
-        return out;
-    }
-
     /** Fallback when the media database is unavailable: walk the usual folders. */
     public static List<FileItem> scan(Context ctx, String kind, int limit) {
         List<FileItem> out = new ArrayList<>();

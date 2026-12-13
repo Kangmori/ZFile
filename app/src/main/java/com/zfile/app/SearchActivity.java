@@ -473,6 +473,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     }
 
     @Override
+    public void onIconLongClick(FileItem item) {
+        Toast.makeText(this, item.path, Toast.LENGTH_LONG).show();
+    }
+
+    @Override
     public void onBackPressed() {
         token.set(true);
         finish();

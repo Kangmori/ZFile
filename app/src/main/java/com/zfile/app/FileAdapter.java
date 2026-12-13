@@ -35,6 +35,11 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
 
         /** Tap on the leading icon: toggle selection without opening. */
         void onIconClick(FileItem item);
+
+        /** Long press on the leading icon: enter multi-select straight away. */
+        default void onIconLongClick(FileItem item) {
+            onIconClick(item);
+        }
     }
 
     private final List<FileItem> items = new ArrayList<>();
@@ -201,7 +206,11 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         boolean thumbs = Prefs.getBool(Prefs.KEY_THUMBS, true);
         boolean chipOn = Prefs.getBool(Prefs.KEY_SHOW_CHIP, true);
 
-        if (item.dir) {
+        if (item.iconRes != 0) {
+            h.icon.setVisibility(View.VISIBLE);
+            h.chip.setVisibility(View.GONE);
+            h.icon.setImageResource(item.iconRes);
+        } else if (item.dir) {
             h.icon.setVisibility(View.VISIBLE);
             h.chip.setVisibility(View.GONE);
             h.icon.setImageResource(folderIconRes());
@@ -297,6 +306,10 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         });
         h.itemView.setOnLongClickListener(v -> {
             listener.onLongClick(item);
+            return true;
+        });
+        h.iconBox.setOnLongClickListener(v -> {
+            listener.onIconLongClick(item);
             return true;
         });
     }

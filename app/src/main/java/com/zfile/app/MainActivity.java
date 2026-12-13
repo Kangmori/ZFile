@@ -311,18 +311,18 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     // ------------------------------------------------------------- navigation
 
-    private FileItem bucket(String kind, int label) {
+    private FileItem bucket(String kind, int label, int icon) {
         return new FileItem(com.zfile.app.media.MediaBuckets.SCHEME + kind,
-                getString(label), true, 0, 0, false);
+                getString(label), true, 0, 0, false, icon);
     }
     private List<FileItem> roots() {
         List<FileItem> out = new ArrayList<>();
         // media buckets: instant, backed by the system media database
-        out.add(bucket(com.zfile.app.media.MediaBuckets.MUSIC, R.string.bucket_music));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.DOCUMENT, R.string.bucket_documents));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.IMAGE, R.string.bucket_images));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.VIDEO, R.string.bucket_videos));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.ARCHIVE, R.string.bucket_archives));
+        out.add(bucket(com.zfile.app.media.MediaBuckets.MUSIC, R.string.bucket_music, R.drawable.ic_bucket_music));
+        out.add(bucket(com.zfile.app.media.MediaBuckets.DOCUMENT, R.string.bucket_documents, R.drawable.ic_bucket_doc));
+        out.add(bucket(com.zfile.app.media.MediaBuckets.IMAGE, R.string.bucket_images, R.drawable.ic_bucket_image));
+        out.add(bucket(com.zfile.app.media.MediaBuckets.VIDEO, R.string.bucket_videos, R.drawable.ic_bucket_video));
+        out.add(bucket(com.zfile.app.media.MediaBuckets.ARCHIVE, R.string.bucket_archives, R.drawable.ic_bucket_archive));
         File ext = Environment.getExternalStorageDirectory();
         if (ext != null) {
             out.add(new FileItem(ext.getAbsolutePath(), getString(R.string.internal_storage),
@@ -966,11 +966,27 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     public void onLongClick(FileItem item) {
+        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
+            return;                 // buckets are views, not files: no file actions
+        }
         if (selecting) {
             toggleSelection(item);
             return;
         }
         showItemSheet(item);
+    }
+
+    /** Long press on the icon enters multi-select directly, in every view mode. */
+    @Override
+    public void onIconLongClick(FileItem item) {
+        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
+            return;
+        }
+        if (!selecting) {
+            enterSelection(item);
+        } else {
+            toggleSelection(item);
+        }
     }
 
     /** Tap on the leading icon: same as long press — enter / toggle multi-select. */
@@ -980,6 +996,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void toggleSelection(FileItem item) {
+        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
+            return;
+        }
         if (!selecting) {
             selecting = true;
         }
