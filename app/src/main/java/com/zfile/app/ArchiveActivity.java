@@ -226,8 +226,8 @@ public class ArchiveActivity extends AppCompatActivity {
             File out = null;
             String error = null;
             try {
-                File cache = new File(getCacheDir(), "preview");
-                deleteTree(cache);
+                com.zfile.app.open.OpenHelper.prune(this);
+                File cache = com.zfile.app.open.OpenHelper.exportDir(this);
                 //noinspection ResultOfMethodCallIgnored
                 cache.mkdirs();
                 Set<String> only = new HashSet<>();
@@ -261,18 +261,8 @@ public class ArchiveActivity extends AppCompatActivity {
                     startActivity(nested);
                     return;
                 }
-                try {
-                    android.net.Uri uri = FileProvider.getUriForFile(this,
-                            getPackageName() + ".fileprovider", fout);
-                    Intent view = new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, "*/*")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(Intent.createChooser(view,
-                            getString(R.string.menu_open_with)));
-                } catch (Throwable t) {
-                    Toast.makeText(this, getString(R.string.toast_failed,
-                            String.valueOf(t)), Toast.LENGTH_LONG).show();
-                }
+                com.zfile.app.open.OpenHelper.open(this, fout.getAbsolutePath(),
+                        fout.getName());
             });
         });
     }

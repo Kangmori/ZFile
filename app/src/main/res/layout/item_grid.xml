@@ -3,30 +3,34 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:gravity="center"
+    android:gravity="center_horizontal"
     android:background="?attr/selectableItemBackground"
-    android:padding="10dp">
+    android:paddingStart="6dp"
+    android:paddingEnd="6dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp">
 
     <FrameLayout
         android:id="@+id/iconBox"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="match_parent"
+        android:layout_height="76dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:clickable="true"
         android:focusable="true">
 
         <ImageView
             android:id="@+id/icon"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
             android:layout_gravity="center"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_file"
             android:contentDescription="@null" />
 
         <TextView
             android:id="@+id/chip"
-            android:layout_width="40dp"
-            android:layout_height="22dp"
+            android:layout_width="56dp"
+            android:layout_height="26dp"
             android:layout_gravity="center"
             android:gravity="center"
             android:textSize="10sp"
@@ -39,7 +43,7 @@
         android:id="@+id/name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="7dp"
         android:gravity="center"
         android:textSize="12sp"
         android:maxLines="2"

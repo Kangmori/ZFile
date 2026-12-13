@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 public class TextActivity extends AppCompatActivity {
 
     public static final String EXTRA_PATH = "path";
+    public static final String EXTRA_NAME = "name";
 
     private static final long SHELL_WRITE_LIMIT = 512L * 1024;
 
@@ -48,6 +49,13 @@ public class TextActivity extends AppCompatActivity {
     private String loadedText = "";
     private boolean wrap = true;
     private boolean dirty;
+    /** Files open read only until the user unlocks them explicitly. */
+    private boolean locked = true;
+    /** True when writes have to go through the shell backend. */
+    private boolean privileged;
+    private android.view.MenuItem lockItem;
+    /** Set when the file came in as a content:// or file:// uri from another app. */
+    private android.net.Uri incoming;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -57,12 +65,28 @@ public class TextActivity extends AppCompatActivity {
         App.applySystemBarAppearance(this);
 
         path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PATH);
+        incoming = getIntent() == null ? null : getIntent().getData();
+        if (path == null && incoming != null) {
+            path = com.zfile.app.open.OpenHelper.localCopyFrom(this, incoming,
+                    getIntent().getStringExtra(EXTRA_NAME));
+        }
+        if (path == null) {
+            Toast.makeText(this, getString(R.string.toast_failed, ""), Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         String name = path == null ? "" : new File(path).getName();
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         toolbar.setTitle(name);
         toolbar.setNavigationIcon(R.drawable.ic_up);
         toolbar.setNavigationOnClickListener(v -> confirmExit());
+        toolbar.inflateMenu(R.menu.text);
+        lockItem = toolbar.getMenu().findItem(R.id.action_lock);
+        lockItem.setOnMenuItemClickListener(item -> {
+            toggleLock();
+            return true;
+        });
 
         editor = findViewById(R.id.editor);
         status = findViewById(R.id.status);
@@ -109,6 +133,94 @@ public class TextActivity extends AppCompatActivity {
         load();
     }
 
+    /** Applies the current lock state to the editor and the toolbar action. */
+    private void applyLock() {
+        if (locked) {
+            editor.setKeyListener(null);
+            editor.clearFocus();
+            hideKeyboard();
+            findViewById(R.id.btnSave).setVisibility(View.GONE);
+        } else {
+            editor.setKeyListener(new android.text.method.NumberKeyListener() {
+                @Override
+                public int getInputType() {
+                    return InputType.TYPE_CLASS_TEXT
+                            | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                }
+
+                @androidx.annotation.NonNull
+                @Override
+                protected char[] getAcceptedChars() {
+                    return new char[0];
+                }
+            });
+            editor.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            editor.setFocusableInTouchMode(true);
+            findViewById(R.id.btnSave).setVisibility(View.VISIBLE);
+        }
+        if (lockItem != null) {
+            lockItem.setIcon(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
+            lockItem.setTitle(locked ? R.string.editor_readonly : R.string.editor_editable);
+        }
+        updateStatus();
+    }
+
+    private void hideKeyboard() {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(editor.getWindowToken(), 0);
+        }
+    }
+
+    /** Asks for write access: unlocked outright when the file is writable, via shell otherwise. */
+    private void toggleLock() {
+        if (!locked) {
+            boolean wasDirty = dirty;
+            if (wasDirty) {
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.editor_unsaved)
+                        .setMessage(R.string.editor_lock_hint)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.editor_discard, (d, w) -> {
+                            load();
+                            locked = true;
+                            applyLock();
+                        })
+                        .show();
+                return;
+            }
+            locked = true;
+            applyLock();
+            return;
+        }
+        File f = new File(path);
+        if (f.canWrite()) {
+            privileged = false;
+            locked = false;
+            applyLock();
+            return;
+        }
+        if (!Privilege.isAvailable()) {
+            toast(getString(R.string.editor_no_write));
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.editor_unlock)
+                .setMessage(R.string.editor_elevate)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (d, w) -> {
+                    privileged = true;
+                    locked = false;
+                    applyLock();
+                })
+                .show();
+    }
+
     private void load() {
         Privilege.pool().execute(() -> {
             String text = null;
@@ -129,7 +241,7 @@ public class TextActivity extends AppCompatActivity {
                 editor.setText(ftext);
                 editor.setSelection(0);
                 dirty = false;
-                updateStatus();
+                applyLock();
             });
         });
     }
@@ -155,6 +267,10 @@ public class TextActivity extends AppCompatActivity {
     }
 
     private void save() {
+        if (locked) {
+            toast(getString(R.string.editor_readonly));
+            return;
+        }
         final String text = editor.getText().toString();
         if (text.equals(loadedText)) {
             toast(getString(R.string.editor_unchanged));
@@ -215,6 +331,8 @@ public class TextActivity extends AppCompatActivity {
             }
         }
         status.setText(getString(R.string.editor_status, size, String.valueOf(lines))
+                + (locked ? "  ·  " + getString(R.string.editor_readonly) : "")
+                + (privileged && !locked ? "  ·  " + getString(R.string.editor_editable) : "")
                 + (dirty ? "  •" : ""));
     }
 

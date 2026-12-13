@@ -262,12 +262,11 @@ public class SettingsSectionActivity extends AppCompatActivity {
                             !Prefs.getBool(Prefs.KEY_INDEX_ALL, true));
                     build();
                 });
-        addRow(getString(R.string.setting_index_auto),
-                Prefs.getBool(Prefs.KEY_INDEX_AUTO, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_INDEX_AUTO,
-                            !Prefs.getBool(Prefs.KEY_INDEX_AUTO, true));
-                    build();
-                });
+        addRow(getString(R.string.setting_index_enabled),
+                Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true) ? "ON" : "OFF",
+                v -> toggleIndexSwitch());
+        addRow(getString(R.string.setting_index_interval), intervalLabel(),
+                v -> pickIndexInterval());
 
                 break;
         }
@@ -613,6 +612,74 @@ public class SettingsSectionActivity extends AppCompatActivity {
         }
     }
 
+    /** Off deletes the index; on asks whether to build right away. */
+    private void toggleIndexSwitch() {
+        boolean on = Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true);
+        if (on) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.index_off_title)
+                    .setMessage(R.string.index_off_msg)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.ok, (d, w) -> {
+                        Prefs.putBool(Prefs.KEY_INDEX_ENABLED, false);
+                        com.zfile.app.index.Indexer.deleteIndex();
+                        toast(getString(R.string.index_deleted));
+                        build();
+                    })
+                    .show();
+            return;
+        }
+        Prefs.putBool(Prefs.KEY_INDEX_ENABLED, true);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.index_on_title)
+                .setMessage(R.string.index_on_msg)
+                .setNegativeButton(R.string.not_now, (d, w) -> build())
+                .setPositiveButton(R.string.build_now, (d, w) -> {
+                    build();
+                    buildIndex();
+                })
+                .show();
+    }
+
+    private String intervalLabel() {
+        int m = Prefs.getInt(Prefs.KEY_INDEX_INTERVAL_MIN, 1440);
+        switch (m) {
+            case 0:
+                return getString(R.string.interval_off);
+            case 30:
+                return getString(R.string.interval_30);
+            case 60:
+                return getString(R.string.interval_60);
+            case 360:
+                return getString(R.string.interval_360);
+            case 10080:
+                return getString(R.string.interval_10080);
+            default:
+                return getString(R.string.interval_1440);
+        }
+    }
+
+    private void pickIndexInterval() {
+        final int[] values = {0, 30, 60, 360, 1440, 10080};
+        String[] labels = {getString(R.string.interval_off), getString(R.string.interval_30),
+                getString(R.string.interval_60), getString(R.string.interval_360),
+                getString(R.string.interval_1440), getString(R.string.interval_10080)};
+        int current = Prefs.getInt(Prefs.KEY_INDEX_INTERVAL_MIN, 1440);
+        int checked = 4;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_index_interval)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_INDEX_INTERVAL_MIN, values[w]);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
     private void askDeleteIndex() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.setting_index_delete)

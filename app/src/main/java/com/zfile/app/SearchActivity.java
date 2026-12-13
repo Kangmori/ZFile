@@ -447,32 +447,21 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     @Override
     public void onClick(FileItem item) {
         if (item.dir) {
+            // restricted trees report false for File.isDirectory(), so ask Fs instead
+            if (!com.zfile.app.fs.Fs.exists(new File(item.path))) {
+                Toast.makeText(this, getString(R.string.toast_failed, item.path),
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
             Intent i = new Intent(this, MainActivity.class);
             i.putExtra("path", item.path);
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(i);
             finish();
             return;
         }
-        if (com.zfile.app.install.ApkInstaller.isPackage(item.name)) {
-            com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
-            return;
-        }
-        if (TextEditor.open(this, item.path, item.name)) {
-            return;
-        }
-        try {
-            android.net.Uri uri = FileProvider.getUriForFile(this,
-                    getPackageName() + ".fileprovider", new File(item.path));
-            startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "*/*")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    getString(R.string.menu_open_with)));
-        } catch (Throwable t) {
-            Toast.makeText(this, getString(R.string.toast_failed, String.valueOf(t)),
-                    Toast.LENGTH_SHORT).show();
-        }
+        com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
     }
-
     @Override
     public void onLongClick(FileItem item) {
         Toast.makeText(this, item.path, Toast.LENGTH_SHORT).show();

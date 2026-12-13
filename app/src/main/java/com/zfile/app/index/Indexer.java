@@ -111,7 +111,7 @@ public final class Indexer {
             if (FileIndex.get().count() > 0) {
                 return;                       // half-finished: leave it, the UI flags it
             }
-            if (!Prefs.getBool(Prefs.KEY_INDEX_AUTO, true)) {
+            if (!Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
                 return;
             }
             start(Mode.REBUILD, null, null);
@@ -120,6 +120,33 @@ public final class Indexer {
         }
     }
 
+    /**
+     * Refreshes a stale index in the background. Runs at most once per launch and only
+     * when the build is older than the configured interval.
+     */
+    public static void maybeAutoRefresh() {
+        try {
+            if (RUNNING.get() || !Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
+                return;
+            }
+            int minutes = Prefs.getInt(Prefs.KEY_INDEX_INTERVAL_MIN, 1440);
+            if (minutes <= 0) {
+                return;
+            }
+            long at = Prefs.getInt(Prefs.KEY_INDEX_AT, 0) * 1000L;
+            if (at <= 0 || FileIndex.get().count() == 0) {
+                return;
+            }
+            if (System.currentTimeMillis() - at < minutes * 60_000L) {
+                return;
+            }
+            App.diag("index: auto refresh, age=" + ((System.currentTimeMillis() - at) / 60000)
+                    + "min");
+            start(Mode.RESCAN, null, null);
+        } catch (Throwable t) {
+            App.diag("index auto refresh skipped: " + t);
+        }
+    }
     private static void start(final Mode mode, final AtomicBoolean cancel, final Progress cb) {
         if (!RUNNING.compareAndSet(false, true)) {
             return;

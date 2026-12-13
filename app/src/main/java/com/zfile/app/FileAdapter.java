@@ -195,7 +195,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
                 16 * fontScale);
         h.itemView.setTag(R.id.tag_path, item.path);
         h.icon.setImageDrawable(null);
-        h.icon.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        h.icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         h.icon.setBackground(null);
 
         boolean thumbs = Prefs.getBool(Prefs.KEY_THUMBS, true);
@@ -215,7 +215,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
                 h.icon.setImageResource(R.drawable.ic_file);
                 final int px = Math.round(
                         h.itemView.getResources().getDisplayMetrics().density
-                                * (viewMode == 2 ? 40 : 30));
+                                * (viewMode == 2 ? 64 : 46));
                 final FileItem request = item;
                 Thumbs.request(item.path, px, (path, bmp) -> {
                     Object tag = h.itemView.getTag(R.id.tag_path);

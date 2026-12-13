@@ -29,6 +29,10 @@ public final class Prefs {
     public static final String KEY_INDEX_KB = "index_kb";
     public static final String KEY_INDEX_ALL = "index_all";
     public static final String KEY_INDEX_AUTO = "index_auto";
+    /** Master switch: off means the index is deleted and never built. */
+    public static final String KEY_INDEX_ENABLED = "index_enabled";
+    /** Automatic refresh interval in minutes; 0 disables it. */
+    public static final String KEY_INDEX_INTERVAL_MIN = "index_interval_min";
     public static final String KEY_CLIP_EXPAND = "clip_expand";
     public static final String KEY_ZIP_CONFIRM_MB = "zip_confirm_mb";
     public static final String KEY_DEFAULT_FORMAT = "default_format";

@@ -38,6 +38,11 @@
         android:theme="@style/Theme.ZFile">
 
         <activity
+            android:name=".BucketActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
@@ -56,11 +61,29 @@
 
         <activity
             android:name=".TextActivity"
+            android:label="@string/editor_app_name"
+            android:exported="true"
             android:process=":editor"
-            android:exported="false"
-            android:label="@string/menu_open_with"
             android:windowSoftInputMode="adjustResize"
-            android:parentActivityName=".MainActivity" />
+            android:parentActivityName=".MainActivity">
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="application/x-yaml" />
+                <data android:mimeType="application/x-sh" />
+                <data android:mimeType="application/sql" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".SearchActivity"
