@@ -304,4 +304,8 @@
     <string name="menu_line_numbers">Line numbers</string>
     <string name="setting_thumb_cache">Thumbnail cache</string>
     <string name="thumb_cache_cleared">Thumbnail cache cleared</string>
+    <string name="setting_7z_dict">7z dictionary</string>
+    <string name="setting_7z_threads">Compression threads</string>
+    <string name="dict_auto">Automatic</string>
+    <string name="threads_auto">All cores</string>
 </resources>

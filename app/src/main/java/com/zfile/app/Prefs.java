@@ -44,6 +44,10 @@ public final class Prefs {
     public static final String KEY_PDF_THUMBS = "pdf_thumbs";
     public static final String KEY_ITEM_SIZE = "item_size";
     public static final String KEY_7Z_SOLID = "7z_solid";
+    /** Dictionary size in MB for 7z; 0 lets 7-Zip decide. */
+    public static final String KEY_7Z_DICT = "7z_dict";
+    /** Thread count for compressing; 0 means all cores. */
+    public static final String KEY_7Z_THREADS = "7z_threads";
     public static final String KEY_COMPRESS_LEVEL = "compress_level";
     public static final String KEY_SEARCH_ENGINE = "search_engine";
 

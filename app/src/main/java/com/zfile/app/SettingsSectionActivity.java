@@ -253,6 +253,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
                         });
                 addRow(getString(R.string.setting_compress_level), levelLabel(),
                         v -> pickLevel());
+                addRow(getString(R.string.setting_7z_dict), dictLabel(),
+                        v -> pickDict());
+                addRow(getString(R.string.setting_7z_threads), threadsLabel(),
+                        v -> pickThreads());
                 break;
             default:
         // ---------------------------------------------------------- index
@@ -371,6 +375,56 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 .show();
     }
 
+    private String dictLabel() {
+        int mb = Prefs.getInt(Prefs.KEY_7Z_DICT, 0);
+        return mb <= 0 ? getString(R.string.dict_auto) : mb + " MB";
+    }
+
+    private void pickDict() {
+        final int[] values = {0, 16, 32, 64, 128};
+        String[] labels = {getString(R.string.dict_auto), "16 MB", "32 MB", "64 MB",
+                "128 MB"};
+        int current = Prefs.getInt(Prefs.KEY_7Z_DICT, 0);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_7z_dict)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_7Z_DICT, values[w]);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
+
+    private String threadsLabel() {
+        int n = Prefs.getInt(Prefs.KEY_7Z_THREADS, 0);
+        return n <= 0 ? getString(R.string.threads_auto) : String.valueOf(n);
+    }
+
+    private void pickThreads() {
+        final int[] values = {0, 1, 2, 4, 8};
+        String[] labels = {getString(R.string.threads_auto), "1", "2", "4", "8"};
+        int current = Prefs.getInt(Prefs.KEY_7Z_THREADS, 0);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.setting_7z_threads)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.putInt(Prefs.KEY_7Z_THREADS, values[w]);
+                    d.dismiss();
+                    build();
+                })
+                .show();
+    }
     private String levelLabel() {
         int level = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
         return level <= 0 ? getString(R.string.level_store)

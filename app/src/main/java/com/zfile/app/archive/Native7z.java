@@ -180,6 +180,7 @@ public final class Native7z {
         cmd.add("-p" + (password == null ? "" : password));
         cmd.add(archive.getAbsolutePath());
 
+        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         List<ArchiveEngine.Entry> out = new ArrayList<>();
         String path = null;
@@ -266,6 +267,7 @@ public final class Native7z {
             cmd.addAll(only);
         }
 
+        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         int lastPct = -1;
         String lastName = "";
@@ -322,8 +324,17 @@ public final class Native7z {
         if (level >= 0) {
             cmd.add("-mx=" + level);
             if ("7z".equals(format)) {
-                cmd.add(com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_7Z_SOLID, true) ? "-ms=on" : "-ms=off");
+                cmd.add(com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_7Z_SOLID, true)
+                        ? "-ms=on" : "-ms=off");
+                int dict = com.zfile.app.Prefs.getInt(com.zfile.app.Prefs.KEY_7Z_DICT, 0);
+                if (dict > 0) {
+                    cmd.add("-md=" + dict + "m");
+                }
             }
+        }
+        int threads = com.zfile.app.Prefs.getInt(com.zfile.app.Prefs.KEY_7Z_THREADS, 0);
+        if (threads > 0) {
+            cmd.add("-mmt=" + threads);
         }
         if (password != null && !password.isEmpty()) {
             cmd.add("-p" + password);
@@ -341,6 +352,7 @@ public final class Native7z {
         for (File f : src) {
             cmd.add(f.getAbsolutePath());
         }
+        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         StringBuilder tail = new StringBuilder();
         int lastPct = -1;

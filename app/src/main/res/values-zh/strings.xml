@@ -304,4 +304,8 @@
     <string name="menu_line_numbers">行号</string>
     <string name="setting_thumb_cache">缩略图缓存</string>
     <string name="thumb_cache_cleared">缩略图缓存已清理</string>
+    <string name="setting_7z_dict">7z 字典大小</string>
+    <string name="setting_7z_threads">压缩线程数</string>
+    <string name="dict_auto">自动</string>
+    <string name="threads_auto">全部核心</string>
 </resources>

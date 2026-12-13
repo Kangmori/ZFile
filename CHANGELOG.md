@@ -2,6 +2,35 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.5
+
+- Archive settings gain the 7z dictionary size (auto / 16 / 32 / 64 / 128 MB) and the
+  compression thread count (auto / 1 / 2 / 4 / 8), passed to the engine as `-md` and
+  `-mmt`. The full command is written to the diagnostic log.
+
+## 0.20.4
+
+- Huge folders stay responsive: rows carry stable ids, a replacing submit diffs once the
+  list passes a few hundred entries, and the list drops change animations with a deeper
+  view cache. Checked against a 3000 entry folder.
+
+## 0.20.3
+
+- Thumbnails are cached on disk (app cache, keyed by path, mtime, size and width, 64 MB
+  soft cap, oldest dropped first). The file settings page shows the cache size and
+  clears it on tap.
+
+## 0.20.2
+
+- Search results highlight the matching characters in each name.
+
+## 0.20.1
+
+- The editor draws line numbers in a gutter and reports the caret as line:column.
+- Files are decoded by sniffing a BOM, then strict UTF-8, then GBK; the encoding menu
+  re-reads as UTF-8, GBK or GB18030 and saving uses that charset.
+- Strings, comments, numbers and keywords are coloured shortly after typing stops.
+
 ## 0.20.0
 
 - The editor can find and replace: next/previous match, replace one, replace all,
