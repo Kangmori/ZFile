@@ -42,6 +42,8 @@ public class TextActivity extends AppCompatActivity {
 
     private static final long SHELL_WRITE_LIMIT = 512L * 1024;
     private static final int MENU_FIND = 0x0F1D;
+    private static final int MENU_ENCODING = 0x0F1E;
+    private static final long HIGHLIGHT_DELAY = 400;
 
     private String path;
     private EditText editor;
@@ -58,6 +60,11 @@ public class TextActivity extends AppCompatActivity {
     /** Set when the file came in as a content:// or file:// uri from another app. */
     private android.net.Uri incoming;
 
+    private com.zfile.app.ui.LineGutter gutter;
+    /** Charset used to read and write; detected from the file unless the user picks one. */
+    private String charset = "UTF-8";
+    private android.os.Handler ui;
+    private Runnable pendingHighlight;
     private View findBar;
     private EditText findInput;
     private EditText replaceInput;
@@ -90,9 +97,15 @@ public class TextActivity extends AppCompatActivity {
         toolbar.inflateMenu(R.menu.text);
         toolbar.getMenu().add(0, MENU_FIND, 1, R.string.menu_find)
                 .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
+        toolbar.getMenu().add(0, MENU_ENCODING, 2, R.string.menu_encoding)
+                .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
         toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_FIND) {
                 toggleFindBar();
+                return true;
+            }
+            if (item.getItemId() == MENU_ENCODING) {
+                pickEncoding();
                 return true;
             }
             return false;
@@ -141,7 +154,17 @@ public class TextActivity extends AppCompatActivity {
                     dirty = d;
                     updateStatus();
                 }
+                gutter.setLineCount(Math.max(1, editor.getLineCount()));
+                scheduleHighlight();
             }
+        });
+
+        ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        gutter = findViewById(R.id.gutter);
+        gutter.attach(editor);
+        editor.setOnScrollChangeListener((v, sx, sy, ox, oy) -> {
+            gutter.invalidate();
+            updateCursorLine();
         });
 
         findBar = findViewById(R.id.findBar);
@@ -400,8 +423,47 @@ public class TextActivity extends AppCompatActivity {
                 editor.setSelection(0);
                 dirty = false;
                 applyLock();
+                gutter.setLineCount(Math.max(1, editor.getLineCount()));
+                scheduleHighlight();
             });
         });
+    }
+
+    /** Lets the user override the detected charset and re-reads the file. */
+    private void pickEncoding() {
+        final String[] names = {"UTF-8", "GBK", "GB18030"};
+        int checked = 0;
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equalsIgnoreCase(charset)) {
+                checked = i;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.menu_encoding) + " · " + charset)
+                .setSingleChoiceItems(names, checked, (d, w) -> {
+                    charset = names[w];
+                    d.dismiss();
+                    load();
+                })
+                .show();
+    }
+
+    /** Sniffs a BOM, then tries strict UTF-8, then falls back to GBK. */
+    private static String detect(byte[] bytes) {
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF
+                && (bytes[1] & 0xFF) == 0xBB && (bytes[2] & 0xFF) == 0xBF) {
+            return "UTF-8";
+        }
+        try {
+            java.nio.charset.CharsetDecoder dec = java.nio.charset.StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+            dec.decode(java.nio.ByteBuffer.wrap(bytes));
+            return "UTF-8";
+        } catch (Throwable ignored) {
+            return "GBK";
+        }
     }
 
     private String read(String p) throws Exception {
@@ -414,7 +476,11 @@ public class TextActivity extends AppCompatActivity {
                 while ((n = in.read(buf)) > 0) {
                     bos.write(buf, 0, n);
                 }
-                return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                byte[] bytes = bos.toByteArray();
+                if (charset == null) {
+                    charset = detect(bytes);
+                }
+                return new String(bytes, charset);
             }
         }
         Shell.Result r = Privilege.run("cat " + Shell.quote(p));
@@ -459,7 +525,7 @@ public class TextActivity extends AppCompatActivity {
     }
 
     private void write(String p, String text) throws Exception {
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = text.getBytes(charset);
         File f = new File(p);
         try (FileOutputStream out = new FileOutputStream(f)) {
             out.write(bytes);
@@ -476,6 +542,44 @@ public class TextActivity extends AppCompatActivity {
         if (r == null || !r.ok()) {
             throw new IllegalStateException(r == null ? "no privilege" : r.output);
         }
+    }
+
+    /** Column part of the status line, recomputed whenever the caret moves. */
+    private void updateCursorLine() {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null || !editor.hasFocus()) {
+            return;
+        }
+        int offset = Math.max(0, editor.getSelectionEnd());
+        int line = layout.getLineForOffset(offset);
+        int col = offset - layout.getLineStart(line) + 1;
+        String text = status.getText().toString();
+        String marker = " · " + (line + 1) + ":" + col;
+        int cut = text.indexOf(" · 第 ");
+        if (cut > 0) {
+            text = text.substring(0, cut);
+        }
+        status.setText(text + marker);
+        gutter.setLineCount(Math.max(1, layout.getLineCount()));
+    }
+
+    /** Colours the buffer a moment after typing stops. */
+    private void scheduleHighlight() {
+        if (ui == null || pendingHighlight != null) {
+            return;
+        }
+        pendingHighlight = () -> {
+            pendingHighlight = null;
+            if (!com.zfile.app.media.Highlighter.supported(
+                    path == null ? "" : new File(path).getName())) {
+                return;
+            }
+            android.text.Editable body = editor.getText();
+            com.zfile.app.media.Highlighter.apply(body,
+                    path == null ? "" : new File(path).getName());
+            gutter.setLineCount(Math.max(1, editor.getLineCount()));
+        };
+        ui.postDelayed(pendingHighlight, HIGHLIGHT_DELAY);
     }
 
     private void updateStatus() {

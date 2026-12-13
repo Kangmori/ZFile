@@ -295,4 +295,11 @@
     <string name="find_count">%1$d / %2$d</string>
     <string name="replaced_count">已替换 %1$d 处</string>
     <string name="find_readonly">解锁后才能替换</string>
+    <string name="menu_encoding">编码</string>
+    <string name="encoding_utf8">UTF-8</string>
+    <string name="encoding_gbk">GBK</string>
+    <string name="encoding_gb18030">GB18030</string>
+    <string name="encoding_saved_as">已按 %1$s 保存</string>
+    <string name="editor_cursor">第 %1$d 行 第 %2$d 列</string>
+    <string name="menu_line_numbers">行号</string>
 </resources>

@@ -295,4 +295,11 @@
     <string name="find_count">%1$d / %2$d</string>
     <string name="replaced_count">Replaced %1$d</string>
     <string name="find_readonly">Unlock the file to replace text</string>
+    <string name="menu_encoding">Encoding</string>
+    <string name="encoding_utf8">UTF-8</string>
+    <string name="encoding_gbk">GBK</string>
+    <string name="encoding_gb18030">GB18030</string>
+    <string name="encoding_saved_as">Saved as %1$s</string>
+    <string name="editor_cursor">%1$d:%2$d</string>
+    <string name="menu_line_numbers">Line numbers</string>
 </resources>
