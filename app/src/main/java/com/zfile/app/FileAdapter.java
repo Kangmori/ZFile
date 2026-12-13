@@ -287,7 +287,14 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
                 : Color.TRANSPARENT);
 
         h.itemView.setOnClickListener(v -> listener.onClick(item));
-        h.iconBox.setOnClickListener(v -> listener.onIconClick(item));
+        // in the grid the icon is most of the cell, so it opens instead of selecting
+        h.iconBox.setOnClickListener(v -> {
+            if (getItemViewType(h.getAbsoluteAdapterPosition()) == TYPE_GRID) {
+                listener.onClick(item);
+            } else {
+                listener.onIconClick(item);
+            }
+        });
         h.itemView.setOnLongClickListener(v -> {
             listener.onLongClick(item);
             return true;
