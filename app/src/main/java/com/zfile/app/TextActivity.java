@@ -74,6 +74,7 @@ public class TextActivity extends AppCompatActivity {
     private float scrollLastY;
     private long touchDownTime;
     private boolean scrollDragging;
+    private boolean longPressFired;
     /** Charset used to read and write; detected from the file unless the user picks one. */
     private String charset = "UTF-8";
     private android.os.Handler ui;
@@ -220,6 +221,11 @@ public class TextActivity extends AppCompatActivity {
 
     /** Applies the current lock state to the editor and the toolbar action. */
     private void applyLock() {
+        // changing the key listener can reset the caret and scroll; remember where we were
+        final int keptStart = Math.max(0, editor.getSelectionStart());
+        final int keptEnd = Math.max(0, editor.getSelectionEnd());
+        final int keptX = editor.getScrollX();
+        final int keptY = editor.getScrollY();
         if (locked) {
             // no key listener means no typing, but the scrolling movement method must stay:
             // it is what turns a quick swipe into a fling
@@ -246,6 +252,10 @@ public class TextActivity extends AppCompatActivity {
             lockItem.setIcon(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
             lockItem.setTitle(locked ? R.string.editor_readonly : R.string.editor_editable);
         }
+        int len = editor.length();
+        editor.setSelection(Math.min(keptStart, len), Math.min(keptEnd, len));
+        editor.scrollTo(keptX, keptY);
+        editor.post(() -> editor.scrollTo(keptX, keptY));   // after the relayout settles
         updateStatus();
     }
 
@@ -568,16 +578,16 @@ public class TextActivity extends AppCompatActivity {
     }
 
     /**
-     * One gesture pipeline for both modes: a vertical drag scrolls the view ourselves
-     * (the stock behaviour differs between editable and read-only), and a quick release
-     * starts an inertial scroll. Taps are left to the field so the caret still lands.
+     * One gesture pipeline for both modes. Every touch is consumed so the field never
+     * starts its own word selection or magnifier while the finger is only scrolling:
+     * vertical drags scroll and fling, a tap places the caret, a still long press picks
+     * the word under the finger.
      */
     private boolean handleEditorTouch(View v, android.view.MotionEvent ev) {
         if (flingScroller == null) {
             flingScroller = new android.widget.OverScroller(this);
         }
         int action = ev.getActionMasked();
-        float d = getResources().getDisplayMetrics().density;
         int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             flingScroller.abortAnimation();
@@ -587,12 +597,17 @@ public class TextActivity extends AppCompatActivity {
             scrollLastY = ev.getY();
             touchDownTime = ev.getEventTime();
             scrollDragging = false;
+            longPressFired = false;
             if (velocity == null) {
                 velocity = android.view.VelocityTracker.obtain();
             }
             velocity.clear();
             velocity.addMovement(ev);
-            return false;
+            if (ui != null) {
+                ui.postDelayed(longPressAction,
+                        android.view.ViewConfiguration.getLongPressTimeout());
+            }
+            return true;
         }
         if (velocity == null) {
             velocity = android.view.VelocityTracker.obtain();
@@ -601,16 +616,16 @@ public class TextActivity extends AppCompatActivity {
         if (action == android.view.MotionEvent.ACTION_MOVE) {
             float dyTotal = ev.getY() - touchDownY;
             float dxTotal = ev.getX() - touchDownX;
+            if (!scrollDragging && Math.abs(dyTotal) > slop
+                    && Math.abs(dyTotal) >= Math.abs(dxTotal)) {
+                scrollDragging = true;
+                scrollLastY = ev.getY();
+                cancelLongPress();
+            } else if (Math.abs(dxTotal) > slop) {
+                cancelLongPress();
+            }
             if (!scrollDragging) {
-                if (Math.abs(dyTotal) > slop && Math.abs(dyTotal) > Math.abs(dxTotal)) {
-                    scrollDragging = true;
-                    scrollLastY = ev.getY();
-                } else if (Math.abs(dxTotal) > slop) {
-                    releaseVelocity();
-                    return false;          // horizontal gesture: caret or side scroll
-                } else {
-                    return false;
-                }
+                return true;
             }
             int range = editorScrollRange();
             int moved = Math.round(scrollLastY - ev.getY());
@@ -623,16 +638,15 @@ public class TextActivity extends AppCompatActivity {
         }
         if (action == android.view.MotionEvent.ACTION_UP
                 || action == android.view.MotionEvent.ACTION_CANCEL) {
+            cancelLongPress();
             boolean wasDragging = scrollDragging;
             scrollDragging = false;
             float scrollVy = 0f;
             if (velocity != null) {
                 velocity.computeCurrentVelocity(1000, 8000f);
-                float fingerVy = velocity.getYVelocity();
-                scrollVy = -fingerVy;
+                scrollVy = -velocity.getYVelocity();
             }
             if (Math.abs(scrollVy) < 1f && wasDragging) {
-                // very short or injected gestures carry few samples; use the average speed
                 long dt = ev.getEventTime() - touchDownTime;
                 float dy = touchDownY - ev.getY();
                 if (dt > 0 && dt < 500) {
@@ -651,15 +665,71 @@ public class TextActivity extends AppCompatActivity {
                         editor.postOnAnimation(flingStep);
                     }
                 }
-                v.post(this::updateCursorLine);
-                return true;
+            } else if (!longPressFired && action == android.view.MotionEvent.ACTION_UP) {
+                editor.requestFocus();
+                int off = offsetAt(ev.getX(), ev.getY());
+                editor.setSelection(off);
+                if (!locked) {
+                    showKeyboard();
+                }
             }
             v.post(this::updateCursorLine);
-            return false;
+            return true;
         }
-        return false;
+        return true;
     }
 
+    private void cancelLongPress() {
+        if (ui != null) {
+            ui.removeCallbacks(longPressAction);
+        }
+    }
+
+    /** Picks the word under the finger when the press was held still. */
+    private final Runnable longPressAction = () -> {
+        if (scrollDragging || longPressFired) {
+            return;
+        }
+        longPressFired = true;
+        int off = offsetAt(touchDownX, touchDownY);
+        CharSequence text = editor.getText();
+        int start = off;
+        int end = off;
+        while (start > 0 && isWordChar(text.charAt(start - 1))) {
+            start--;
+        }
+        while (end < text.length() && isWordChar(text.charAt(end))) {
+            end++;
+        }
+        editor.setSelection(end > start ? start : off, end > start ? end : off);
+    };
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    /** Character offset under a point given in editor view coordinates. */
+    private int offsetAt(float x, float y) {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) {
+            return 0;
+        }
+        int lx = (int) x - editor.getTotalPaddingLeft() + editor.getScrollX();
+        int ly = (int) y - editor.getTotalPaddingTop() + editor.getScrollY();
+        int line = layout.getLineForVertical(
+                Math.max(0, Math.min(ly, layout.getHeight())));
+        int off = layout.getOffsetForHorizontal(line, Math.max(0, lx));
+        return Math.max(0, Math.min(off, editor.length()));
+    }
+
+    private void showKeyboard() {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(editor, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
     private void releaseVelocity() {
         if (velocity != null) {
             velocity.recycle();

@@ -11,6 +11,11 @@ All notable changes to ZFile. Versions before 0.9.2 were local experiments and a
   the only place forced to a grid.
 - The editor no longer shows an empty failure toast when the system restores it without a
   file (for example right after an update); it simply closes.
+- Unlocking the editor no longer jumps back to the first line: the caret and the scroll
+  position are saved and restored around the lock switch.
+- In editing mode a drag now only scrolls. Touches are consumed by the gesture layer, so
+  the word selection and long-press magnifier no longer pop up while swiping; a tap places
+  the caret and opens the keyboard, and a still long press selects the word under the finger.
 ## 0.20.6
 
 - The text view scrolls with inertia again: a quick swipe keeps going after the finger
