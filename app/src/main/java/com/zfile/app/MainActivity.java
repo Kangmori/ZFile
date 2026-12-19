@@ -290,8 +290,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
     /** The home page is always a grid; folders keep whatever the user picked. */
+    /** The home page is always a grid; every other screen follows the saved preference. */
     private void applyLayoutManager() {
-        boolean grid = applyingHome || adapter.viewMode() == 2;
+        int mode = Prefs.getInt(Prefs.KEY_VIEW_MODE,
+                Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0);
+        boolean grid = applyingHome || mode == 2;
         if (grid) {
             GridLayoutManager glm = new GridLayoutManager(this, 3);
             glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
@@ -304,7 +307,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             adapter.setViewMode(2);
         } else {
             list.setLayoutManager(new LinearLayoutManager(this));
-            adapter.setViewMode(Prefs.getInt(Prefs.KEY_VIEW_MODE, 0));
+            adapter.setViewMode(mode);
         }
     }
 
@@ -427,6 +430,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         bucketKind = null;
         bucketItems.clear();
         applyingHome = false;
+        applyLayoutManager();
         Prefs.putString(Prefs.KEY_LAST_DIR, dir.getAbsolutePath());
         exitSelection();
         buildCrumb();

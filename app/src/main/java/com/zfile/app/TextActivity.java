@@ -70,7 +70,10 @@ public class TextActivity extends AppCompatActivity {
     private android.widget.OverScroller flingScroller;
     private android.view.VelocityTracker velocity;
     private float touchDownY;
+    private float touchDownX;
+    private float scrollLastY;
     private long touchDownTime;
+    private boolean scrollDragging;
     /** Charset used to read and write; detected from the file unless the user picks one. */
     private String charset = "UTF-8";
     private android.os.Handler ui;
@@ -94,7 +97,7 @@ public class TextActivity extends AppCompatActivity {
                     getIntent().getStringExtra(EXTRA_NAME));
         }
         if (path == null) {
-            Toast.makeText(this, getString(R.string.toast_failed, ""), Toast.LENGTH_SHORT).show();
+            // restored without a file (for example after an update): close without complaining
             finish();
             return;
         }
@@ -184,17 +187,7 @@ public class TextActivity extends AppCompatActivity {
             }
             updateCursorLine();
         });
-        editor.setOnTouchListener((v, ev) -> {
-            int action = ev.getActionMasked();
-            if (action == android.view.MotionEvent.ACTION_DOWN
-                    || action == android.view.MotionEvent.ACTION_UP) {
-                v.post(this::updateCursorLine);
-            }
-            if (locked) {
-                trackFling(ev);
-            }
-            return false;
-        });
+        editor.setOnTouchListener((v, ev) -> handleEditorTouch(v, ev));
 
         findBar = findViewById(R.id.findBar);
         findInput = findViewById(R.id.findInput);
@@ -574,57 +567,105 @@ public class TextActivity extends AppCompatActivity {
         }
     }
 
-    /** Tracks the finger and starts an inertial scroll when it lifts quickly. */
-    private void trackFling(android.view.MotionEvent ev) {
+    /**
+     * One gesture pipeline for both modes: a vertical drag scrolls the view ourselves
+     * (the stock behaviour differs between editable and read-only), and a quick release
+     * starts an inertial scroll. Taps are left to the field so the caret still lands.
+     */
+    private boolean handleEditorTouch(View v, android.view.MotionEvent ev) {
         if (flingScroller == null) {
             flingScroller = new android.widget.OverScroller(this);
         }
         int action = ev.getActionMasked();
+        float d = getResources().getDisplayMetrics().density;
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         if (action == android.view.MotionEvent.ACTION_DOWN) {
             flingScroller.abortAnimation();
             editor.removeCallbacks(flingStep);
             touchDownY = ev.getY();
+            touchDownX = ev.getX();
+            scrollLastY = ev.getY();
             touchDownTime = ev.getEventTime();
+            scrollDragging = false;
             if (velocity == null) {
                 velocity = android.view.VelocityTracker.obtain();
             }
             velocity.clear();
             velocity.addMovement(ev);
-            return;
+            return false;
         }
         if (velocity == null) {
             velocity = android.view.VelocityTracker.obtain();
         }
         velocity.addMovement(ev);
+        if (action == android.view.MotionEvent.ACTION_MOVE) {
+            float dyTotal = ev.getY() - touchDownY;
+            float dxTotal = ev.getX() - touchDownX;
+            if (!scrollDragging) {
+                if (Math.abs(dyTotal) > slop && Math.abs(dyTotal) > Math.abs(dxTotal)) {
+                    scrollDragging = true;
+                    scrollLastY = ev.getY();
+                } else if (Math.abs(dxTotal) > slop) {
+                    releaseVelocity();
+                    return false;          // horizontal gesture: caret or side scroll
+                } else {
+                    return false;
+                }
+            }
+            int range = editorScrollRange();
+            int moved = Math.round(scrollLastY - ev.getY());
+            int target = Math.max(0, Math.min(range, editor.getScrollY() + moved));
+            if (target != editor.getScrollY()) {
+                editor.scrollTo(editor.getScrollX(), target);
+            }
+            scrollLastY = ev.getY();
+            return true;
+        }
         if (action == android.view.MotionEvent.ACTION_UP
                 || action == android.view.MotionEvent.ACTION_CANCEL) {
-            velocity.computeCurrentVelocity(1000, 8000f);
-            float fingerVy = velocity.getYVelocity();
-            velocity.recycle();
-            velocity = null;
-            // positive means "towards the end of the document"
-            float scrollVy = -fingerVy;
-            if (Math.abs(scrollVy) < 1f) {
-                // injected or very short gestures carry too few samples; fall back to the
-                // average speed of the whole drag
+            boolean wasDragging = scrollDragging;
+            scrollDragging = false;
+            float scrollVy = 0f;
+            if (velocity != null) {
+                velocity.computeCurrentVelocity(1000, 8000f);
+                float fingerVy = velocity.getYVelocity();
+                scrollVy = -fingerVy;
+            }
+            if (Math.abs(scrollVy) < 1f && wasDragging) {
+                // very short or injected gestures carry few samples; use the average speed
                 long dt = ev.getEventTime() - touchDownTime;
                 float dy = touchDownY - ev.getY();
                 if (dt > 0 && dt < 500) {
                     scrollVy = dy * 1000f / dt;
                 }
             }
-            float min = android.view.ViewConfiguration.get(this).getScaledMinimumFlingVelocity();
-            if (Math.abs(scrollVy) > min) {
-                int range = editorScrollRange();
-                if (range > 0) {
-                    flingScroller.fling(0, editor.getScrollY(), 0, Math.round(scrollVy),
-                            0, 0, 0, range);
-                    editor.postOnAnimation(flingStep);
+            releaseVelocity();
+            if (wasDragging && action == android.view.MotionEvent.ACTION_UP) {
+                float min = android.view.ViewConfiguration.get(this)
+                        .getScaledMinimumFlingVelocity();
+                if (Math.abs(scrollVy) > min) {
+                    int range = editorScrollRange();
+                    if (range > 0) {
+                        flingScroller.fling(0, editor.getScrollY(), 0, Math.round(scrollVy),
+                                0, 0, 0, range);
+                        editor.postOnAnimation(flingStep);
+                    }
                 }
+                v.post(this::updateCursorLine);
+                return true;
             }
+            v.post(this::updateCursorLine);
+            return false;
         }
+        return false;
     }
 
+    private void releaseVelocity() {
+        if (velocity != null) {
+            velocity.recycle();
+            velocity = null;
+        }
+    }
     private final Runnable flingStep = new Runnable() {
         @Override
         public void run() {

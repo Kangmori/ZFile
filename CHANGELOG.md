@@ -2,6 +2,15 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.7
+
+- Scrolling works in editing mode too: vertical drags are handled by the editor itself
+  (previously only the read-only state scrolled, the editable one just moved the caret),
+  and both states share the same inertial fling.
+- Entering a folder from the home page keeps the saved view mode again; the home page is
+  the only place forced to a grid.
+- The editor no longer shows an empty failure toast when the system restores it without a
+  file (for example right after an update); it simply closes.
 ## 0.20.6
 
 - The text view scrolls with inertia again: a quick swipe keeps going after the finger
