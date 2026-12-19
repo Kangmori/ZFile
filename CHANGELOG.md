@@ -2,6 +2,16 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.6
+
+- The text view scrolls with inertia again: a quick swipe keeps going after the finger
+  lifts, in read-only and editing mode alike.
+- A wide, draggable scrollbar on the right edge jumps through long documents quickly.
+- The bottom bar reads "cursor line N column M". Those numbers are the caret position;
+  they are rebuilt on every move instead of being appended repeatedly.
+- Gutter numbers count logical lines even with word wrap on.
+- Unlocking the editor accepts typing again (the read-only key listener had replaced the
+  text one).
 ## 0.20.5
 
 - Archive settings gain the 7z dictionary size (auto / 16 / 32 / 64 / 128 MB) and the

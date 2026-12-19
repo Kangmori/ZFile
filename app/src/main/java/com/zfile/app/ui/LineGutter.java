@@ -22,6 +22,10 @@ public class LineGutter extends View {
     private final Paint current = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float lineHeight = 0;
     private int digits = 2;
+    /** Logical line number for every visual (possibly wrapped) row. */
+    private int[] logical;
+    private android.text.Layout mappedLayout;
+    private int mappedLength = -1;
 
     public LineGutter(Context context) {
         this(context, null);
@@ -52,6 +56,31 @@ public class LineGutter extends View {
         invalidate();
     }
 
+    /** Maps every visual row to the logical line it belongs to; rebuilt only when needed. */
+    private void ensureMapping(android.text.Layout layout) {
+        CharSequence text = editor.getText();
+        if (logical != null && mappedLayout == layout && mappedLength == text.length()
+                && logical.length == layout.getLineCount()) {
+            return;
+        }
+        int rows = layout.getLineCount();
+        int[] out = new int[rows];
+        int newlines = 0;
+        int scanned = 0;
+        for (int i = 0; i < rows; i++) {
+            int start = layout.getLineStart(i);
+            for (; scanned < start; scanned++) {
+                if (text.charAt(scanned) == '\n') {
+                    newlines++;
+                }
+            }
+            out[i] = newlines + 1;
+        }
+        logical = out;
+        mappedLayout = layout;
+        mappedLength = text.length();
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         float w = paint.measureText("0".repeat(Math.max(1, digits))) + getPaddingLeft()
@@ -75,12 +104,19 @@ public class LineGutter extends View {
         int last = layout.getLineForVertical(
                 Math.min(layout.getHeight(), scrollY + getHeight()));
         int cursorLine = layout.getLineForOffset(editor.getSelectionEnd());
+        ensureMapping(layout);
         for (int line = first; line <= last; line++) {
+            // wrapped rows repeat their logical line: print the number only on the first row
+            if (logical != null && line > 0 && line < logical.length
+                    && logical[line] == logical[line - 1]) {
+                continue;
+            }
             int baseline = top + layout.getLineBaseline(line) - scrollY;
             if (baseline < 0 || baseline > getHeight()) {
                 continue;
             }
-            String label = String.valueOf(line + 1);
+            int shown = logical != null && line < logical.length ? logical[line] : line + 1;
+            String label = String.valueOf(shown);
             float x = getWidth() - getPaddingRight() - paint.measureText(label);
             canvas.drawText(label, x, baseline, line == cursorLine ? current : paint);
         }

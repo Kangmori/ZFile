@@ -308,4 +308,5 @@
     <string name="setting_7z_threads">Compression threads</string>
     <string name="dict_auto">Automatic</string>
     <string name="threads_auto">All cores</string>
+    <string name="editor_cursor_pos">Caret Ln %1$d Col %2$d</string>
 </resources>

@@ -138,7 +138,7 @@
         android:layout_weight="1"
         android:gravity="top|start"
         android:inputType="textMultiLine|textNoSuggestions"
-        android:scrollbars="vertical"
+        android:scrollbars="none"
         android:background="@null"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
@@ -150,6 +150,11 @@
         android:textColorHint="?attr/colorOnSurfaceVariant"
         android:importantForAutofill="no"
         android:autofillHints="" />
+
+        <com.zfile.app.ui.ScrollPad
+            android:id="@+id/scrollPad"
+            android:layout_width="18dp"
+            android:layout_height="match_parent" />
     </LinearLayout>
 
     <LinearLayout

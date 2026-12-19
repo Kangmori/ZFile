@@ -61,6 +61,16 @@ public class TextActivity extends AppCompatActivity {
     private android.net.Uri incoming;
 
     private com.zfile.app.ui.LineGutter gutter;
+    private com.zfile.app.ui.ScrollPad scrollPad;
+    /** Status text without the caret suffix, so the suffix can be rebuilt cleanly. */
+    private String baseStatus = "";
+    /** Offsets where each logical line starts; rebuilt when the text changes. */
+    private int[] lineStarts = new int[]{0};
+    /** Inertial scrolling, needed while read only because the stock fling is absent then. */
+    private android.widget.OverScroller flingScroller;
+    private android.view.VelocityTracker velocity;
+    private float touchDownY;
+    private long touchDownTime;
     /** Charset used to read and write; detected from the file unless the user picks one. */
     private String charset = "UTF-8";
     private android.os.Handler ui;
@@ -131,9 +141,8 @@ public class TextActivity extends AppCompatActivity {
         btnWrap.setOnClickListener(v -> {
             wrap = !wrap;
             editor.setHorizontallyScrolling(!wrap);
-            editor.setInputType(InputType.TYPE_CLASS_TEXT
-                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            // setInputType reinstalls a text key listener, so the lock state is re-applied
+            applyLock();
             btnWrap.setAlpha(wrap ? 1f : 0.5f);
         });
         findViewById(R.id.btnSave).setOnClickListener(v -> save());
@@ -154,7 +163,11 @@ public class TextActivity extends AppCompatActivity {
                     dirty = d;
                     updateStatus();
                 }
+                rebuildLineStarts();
                 gutter.setLineCount(Math.max(1, editor.getLineCount()));
+                if (scrollPad != null) {
+                    scrollPad.invalidate();
+                }
                 scheduleHighlight();
             }
         });
@@ -162,9 +175,25 @@ public class TextActivity extends AppCompatActivity {
         ui = new android.os.Handler(android.os.Looper.getMainLooper());
         gutter = findViewById(R.id.gutter);
         gutter.attach(editor);
+        scrollPad = findViewById(R.id.scrollPad);
+        scrollPad.attach(editor);
         editor.setOnScrollChangeListener((v, sx, sy, ox, oy) -> {
             gutter.invalidate();
+            if (scrollPad != null) {
+                scrollPad.invalidate();
+            }
             updateCursorLine();
+        });
+        editor.setOnTouchListener((v, ev) -> {
+            int action = ev.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN
+                    || action == android.view.MotionEvent.ACTION_UP) {
+                v.post(this::updateCursorLine);
+            }
+            if (locked) {
+                trackFling(ev);
+            }
+            return false;
         });
 
         findBar = findViewById(R.id.findBar);
@@ -199,30 +228,26 @@ public class TextActivity extends AppCompatActivity {
     /** Applies the current lock state to the editor and the toolbar action. */
     private void applyLock() {
         if (locked) {
+            // no key listener means no typing, but the scrolling movement method must stay:
+            // it is what turns a quick swipe into a fling
             editor.setKeyListener(null);
+            editor.setMovementMethod(android.text.method.ArrowKeyMovementMethod.getInstance());
             editor.clearFocus();
             hideKeyboard();
             findViewById(R.id.btnSave).setVisibility(View.GONE);
         } else {
-            editor.setKeyListener(new android.text.method.NumberKeyListener() {
-                @Override
-                public int getInputType() {
-                    return InputType.TYPE_CLASS_TEXT
-                            | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-                }
-
-                @androidx.annotation.NonNull
-                @Override
-                protected char[] getAcceptedChars() {
-                    return new char[0];
-                }
-            });
             editor.setInputType(InputType.TYPE_CLASS_TEXT
                     | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            editor.setKeyListener(android.text.method.TextKeyListener.getInstance(
+                    false, android.text.method.TextKeyListener.Capitalize.NONE));
+            editor.setMovementMethod(android.text.method.ArrowKeyMovementMethod.getInstance());
             editor.setFocusableInTouchMode(true);
             findViewById(R.id.btnSave).setVisibility(View.VISIBLE);
+        }
+        if (flingScroller != null) {
+            flingScroller.abortAnimation();
+            editor.removeCallbacks(flingStep);
         }
         if (lockItem != null) {
             lockItem.setIcon(locked ? R.drawable.ic_lock_closed : R.drawable.ic_lock_open);
@@ -422,8 +447,13 @@ public class TextActivity extends AppCompatActivity {
                 editor.setText(ftext);
                 editor.setSelection(0);
                 dirty = false;
+                rebuildLineStarts();
                 applyLock();
+                rebuildLineStarts();
                 gutter.setLineCount(Math.max(1, editor.getLineCount()));
+                if (scrollPad != null) {
+                    scrollPad.invalidate();
+                }
                 scheduleHighlight();
             });
         });
@@ -544,22 +574,126 @@ public class TextActivity extends AppCompatActivity {
         }
     }
 
-    /** Column part of the status line, recomputed whenever the caret moves. */
-    private void updateCursorLine() {
-        android.text.Layout layout = editor.getLayout();
-        if (layout == null || !editor.hasFocus()) {
+    /** Tracks the finger and starts an inertial scroll when it lifts quickly. */
+    private void trackFling(android.view.MotionEvent ev) {
+        if (flingScroller == null) {
+            flingScroller = new android.widget.OverScroller(this);
+        }
+        int action = ev.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            flingScroller.abortAnimation();
+            editor.removeCallbacks(flingStep);
+            touchDownY = ev.getY();
+            touchDownTime = ev.getEventTime();
+            if (velocity == null) {
+                velocity = android.view.VelocityTracker.obtain();
+            }
+            velocity.clear();
+            velocity.addMovement(ev);
             return;
         }
-        int offset = Math.max(0, editor.getSelectionEnd());
-        int line = layout.getLineForOffset(offset);
-        int col = offset - layout.getLineStart(line) + 1;
-        String text = status.getText().toString();
-        String marker = " · " + (line + 1) + ":" + col;
-        int cut = text.indexOf(" · 第 ");
-        if (cut > 0) {
-            text = text.substring(0, cut);
+        if (velocity == null) {
+            velocity = android.view.VelocityTracker.obtain();
         }
-        status.setText(text + marker);
+        velocity.addMovement(ev);
+        if (action == android.view.MotionEvent.ACTION_UP
+                || action == android.view.MotionEvent.ACTION_CANCEL) {
+            velocity.computeCurrentVelocity(1000, 8000f);
+            float fingerVy = velocity.getYVelocity();
+            velocity.recycle();
+            velocity = null;
+            // positive means "towards the end of the document"
+            float scrollVy = -fingerVy;
+            if (Math.abs(scrollVy) < 1f) {
+                // injected or very short gestures carry too few samples; fall back to the
+                // average speed of the whole drag
+                long dt = ev.getEventTime() - touchDownTime;
+                float dy = touchDownY - ev.getY();
+                if (dt > 0 && dt < 500) {
+                    scrollVy = dy * 1000f / dt;
+                }
+            }
+            float min = android.view.ViewConfiguration.get(this).getScaledMinimumFlingVelocity();
+            if (Math.abs(scrollVy) > min) {
+                int range = editorScrollRange();
+                if (range > 0) {
+                    flingScroller.fling(0, editor.getScrollY(), 0, Math.round(scrollVy),
+                            0, 0, 0, range);
+                    editor.postOnAnimation(flingStep);
+                }
+            }
+        }
+    }
+
+    private final Runnable flingStep = new Runnable() {
+        @Override
+        public void run() {
+            if (flingScroller == null || !flingScroller.computeScrollOffset()) {
+                return;
+            }
+            editor.scrollTo(editor.getScrollX(), flingScroller.getCurrY());
+            editor.postOnAnimation(this);
+        }
+    };
+
+    /** How far the editor can scroll vertically. */
+    private int editorScrollRange() {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) {
+            return 0;
+        }
+        int viewport = editor.getHeight() - editor.getTotalPaddingTop()
+                - editor.getTotalPaddingBottom();
+        return Math.max(0, layout.getHeight() - viewport);
+    }
+
+    /** Recomputes the logical line boundaries after the text changed. */
+    private void rebuildLineStarts() {
+        CharSequence text = editor.getText();
+        int n = text.length();
+        int count = 1;
+        for (int i = 0; i < n; i++) {
+            if (text.charAt(i) == '\n') {
+                count++;
+            }
+        }
+        int[] starts = new int[count];
+        int at = 1;
+        for (int i = 0; i < n; i++) {
+            if (text.charAt(i) == '\n') {
+                starts[at++] = i + 1;
+            }
+        }
+        lineStarts = starts;
+    }
+
+    /** One-based logical line containing the offset. */
+    private int logicalLineOf(int offset) {
+        int lo = 0;
+        int hi = lineStarts.length - 1;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (lineStarts[mid] <= offset) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return lo + 1;
+    }
+
+    private void updateCursorLine() {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) {
+            status.setText(baseStatus);
+            return;
+        }
+        int offset = Math.max(0, Math.min(editor.getSelectionStart(), editor.length()));
+        int line = logicalLineOf(offset);
+        int col = offset - lineStarts[line - 1] + 1;
+        String suffix = getString(R.string.editor_cursor_pos, line, col);
+        String text = baseStatus.isEmpty() ? suffix : baseStatus + "  ·  " + suffix;
+        status.setText(text + (dirty ? "  •" : ""));
         gutter.setLineCount(Math.max(1, layout.getLineCount()));
     }
 
@@ -592,10 +726,10 @@ public class TextActivity extends AppCompatActivity {
                 lines++;
             }
         }
-        status.setText(getString(R.string.editor_status, size, String.valueOf(lines))
+        baseStatus = getString(R.string.editor_status, size, String.valueOf(lines))
                 + (locked ? "  ·  " + getString(R.string.editor_readonly) : "")
-                + (privileged && !locked ? "  ·  " + getString(R.string.editor_editable) : "")
-                + (dirty ? "  •" : ""));
+                + (privileged && !locked ? "  ·  " + getString(R.string.editor_editable) : "");
+        updateCursorLine();
     }
 
     private void confirmExit() {
