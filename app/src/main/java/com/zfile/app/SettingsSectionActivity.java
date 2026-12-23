@@ -41,6 +41,9 @@ public class SettingsSectionActivity extends AppCompatActivity {
     private int section;
 
     private LinearLayout container;
+    private long cachedThumbBytes = -1;
+    private boolean thumbBytesLoading;
+    private final Runnable indexRefresh = this::refreshIndex;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -80,24 +83,64 @@ public class SettingsSectionActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         ShizukuBinderState.invalidate();
+        if (section == SECTION_FILES) {
+            refreshThumbBytes();
+        }
         build();
     }
 
+    @Override
+    protected void onPause() {
+        if (container != null) {
+            container.removeCallbacks(indexRefresh);
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (container != null) {
+            container.removeCallbacks(indexRefresh);
+        }
+        super.onDestroy();
+    }
+
+    private void refreshThumbBytes() {
+        if (thumbBytesLoading) {
+            return;
+        }
+        thumbBytesLoading = true;
+        Privilege.pool().execute(() -> {
+            long bytes = com.zfile.app.media.Thumbs.diskBytes();
+            runOnUiThread(() -> {
+                thumbBytesLoading = false;
+                cachedThumbBytes = bytes;
+                if (!isFinishing() && !isDestroyed() && section == SECTION_FILES) {
+                    build();
+                }
+            });
+        });
+    }
+
     private void askReset() {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.reset_defaults)
                 .setMessage(R.string.reset_confirm)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.reset_defaults, (d, w) -> {
                     Prefs.resetAll();
-                    recreate();
+                    if (App.get() != null) {
+                        App.get().applyTheme();
+                    }
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList());
                     android.widget.Toast.makeText(this, R.string.reset_done,
                             android.widget.Toast.LENGTH_SHORT).show();
-                    build();
+                    recreate();
                 })
                 .show();
     }
     private void build() {
+        container.removeCallbacks(indexRefresh);
         container.removeAllViews();
 
         switch (section) {
@@ -168,6 +211,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 });
         addRow(getString(R.string.setting_thumb_cache), thumbCacheLabel(), v -> {
             com.zfile.app.media.Thumbs.clear();
+            cachedThumbBytes = 0;
             toast(getString(R.string.thumb_cache_cleared));
             build();
         });
@@ -187,12 +231,6 @@ public class SettingsSectionActivity extends AppCompatActivity {
         addRow(getString(R.string.setting_clip_expand),
                 String.valueOf(Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5)),
                 v -> pickClipExpand());
-        addRow(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
-                v -> pickZipConfirm());
-        addRow(getString(R.string.setting_default_format),
-                Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(
-                        java.util.Locale.ROOT),
-                v -> pickDefaultFormat());
 
                 break;
             case SECTION_PERMISSIONS:
@@ -279,13 +317,13 @@ public class SettingsSectionActivity extends AppCompatActivity {
 
                 break;
         }
-        if (section == SECTION_INDEX) {
-            container.postDelayed(this::refreshIndex, 800);
+        if (section == SECTION_INDEX && com.zfile.app.index.Indexer.isRunning()) {
+            container.postDelayed(indexRefresh, 800);
         }
     }
 
     private void refreshIndex() {
-        if (isFinishing() || section != SECTION_INDEX) {
+        if (isFinishing() || isDestroyed() || section != SECTION_INDEX) {
             return;
         }
         build();
@@ -427,8 +465,16 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
     private String levelLabel() {
         int level = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
-        return level <= 0 ? getString(R.string.level_store)
-                : (level >= 9 ? getString(R.string.level_max) : String.valueOf(level));
+        if (level <= 0) {
+            return getString(R.string.level_store);
+        }
+        if (level <= 1) {
+            return getString(R.string.level_fast);
+        }
+        if (level >= 9) {
+            return getString(R.string.level_max);
+        }
+        return getString(R.string.level_normal);
     }
 
     private void pickLevel() {
@@ -452,8 +498,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 .show();
     }
     private String thumbCacheLabel() {
-        return android.text.format.Formatter.formatShortFileSize(this,
-                com.zfile.app.media.Thumbs.diskBytes());
+        if (cachedThumbBytes < 0) {
+            return "…";
+        }
+        return android.text.format.Formatter.formatShortFileSize(this, cachedThumbBytes);
     }
     private String fontScaleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FONT_SCALE, 1)) {
@@ -520,6 +568,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 .setTitle(R.string.setting_view)
                 .setSingleChoiceItems(opts, Prefs.getInt(Prefs.KEY_VIEW_MODE, 0), (d, w) -> {
                     Prefs.putInt(Prefs.KEY_VIEW_MODE, w);
+                    Prefs.putBool(Prefs.KEY_GRID, w == 2);
                     d.dismiss();
                     build();
                 })
@@ -685,6 +734,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                     .setNegativeButton(R.string.cancel, null)
                     .setPositiveButton(R.string.ok, (d, w) -> {
                         Prefs.putBool(Prefs.KEY_INDEX_ENABLED, false);
+                        com.zfile.app.index.IndexWatcher.stop();
                         com.zfile.app.index.Indexer.deleteIndex();
                         toast(getString(R.string.index_deleted));
                         build();
@@ -693,6 +743,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
             return;
         }
         Prefs.putBool(Prefs.KEY_INDEX_ENABLED, true);
+        com.zfile.app.index.IndexWatcher.start();
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.index_on_title)
                 .setMessage(R.string.index_on_msg)
@@ -757,8 +808,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private String indexLabel() {
-        com.zfile.app.index.FileIndex idx = com.zfile.app.index.FileIndex.get();
-        long n = idx.count();
+        long n = com.zfile.app.index.Indexer.rows();
         if (com.zfile.app.index.Indexer.isRunning()) {
             return getString(R.string.index_running);
         }
@@ -767,7 +817,8 @@ public class SettingsSectionActivity extends AppCompatActivity {
         }
         String size = android.text.format.Formatter.formatShortFileSize(this,
                 com.zfile.app.index.FileIndex.cachedBytes());
-        return getString(R.string.index_size, n + " 条", size);
+        return getString(R.string.index_size,
+                getString(R.string.items_count, (int) Math.min(n, Integer.MAX_VALUE)), size);
     }
 
     private String indexAge() {

@@ -94,6 +94,7 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AtomicBoolean token = new AtomicBoolean(true);
     private int found;
+    private boolean indexRebuildRequested;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -199,14 +200,15 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         tv.setPadding((int) (d * 12), (int) (d * 6), (int) (d * 12), (int) (d * 6));
         android.graphics.drawable.GradientDrawable bg =
                 new android.graphics.drawable.GradientDrawable();
+        int primary = MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorPrimary, 0xFF6B2FD6);
+        int inactiveText = MaterialColors.getColor(this,
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF7A7A7A);
         bg.setCornerRadius(d * 16);
-        bg.setStroke((int) (d * 1.2), active
-                ? MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorPrimary, 0xFF6B2FD6)
-                : 0xFF7A7A7A);
-        bg.setColor(active ? 0x223B82F6 : 0x00000000);
+        bg.setStroke((int) (d * 1.2), active ? primary : inactiveText);
+        bg.setColor(active ? ((primary & 0x00FFFFFF) | 0x22000000) : 0x00000000);
         tv.setBackground(bg);
-        tv.setTextColor(active ? 0xFFFFFFFF : 0xFFB0B0B0);
+        tv.setTextColor(active ? primary : inactiveText);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = (int) (d * 8);
@@ -292,7 +294,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             progress.setVisibility(View.VISIBLE);
             status.setText(getString(R.string.index_running_status,
                     String.valueOf(Indexer.runningDirs() + Indexer.runningFiles())));
-            handler.postDelayed(() -> start(input.getText().toString().trim()), 900);
+            handler.postDelayed(() -> {
+                if (!mine.get() && !isFinishing() && !isDestroyed()) {
+                    start(input.getText().toString().trim());
+                }
+            }, 900);
             return;
         }
         final long total = Indexer.rows();
@@ -304,12 +310,18 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             }
             progress.setVisibility(View.GONE);
             status.setText(R.string.index_incomplete);
-            if (!Indexer.isRunning()) {
+            if (!indexRebuildRequested) {
+                indexRebuildRequested = true;
                 IndexService.startRebuild(this);
-                handler.postDelayed(() -> start(input.getText().toString().trim()), 1200);
+                handler.postDelayed(() -> {
+                    if (!mine.get() && !isFinishing() && !isDestroyed()) {
+                        start(input.getText().toString().trim());
+                    }
+                }, 1200);
             }
             return;
         }
+        indexRebuildRequested = false;
         new Thread(() -> {
             List<FileItem> hits = FileIndex.get().search(query, 3000);
             if (!filters.isEmpty()) {
@@ -366,11 +378,15 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
                             scanned++;
                             String path = c.getString(0);
                             String name = c.getString(1);
-                            if (path == null || name == null || !allowed(name, false)) {
+                            if (path == null || name == null) {
                                 continue;
                             }
-                            out.add(new FileItem(path, name, false, c.getLong(2),
-                                    c.getLong(3) * 1000L, false));
+                            boolean isDir = new File(path).isDirectory();
+                            if (!allowed(name, isDir)) {
+                                continue;
+                            }
+                            out.add(new FileItem(path, name, isDir, isDir ? 0 : c.getLong(2),
+                                    c.getLong(3) * 1000L, name.startsWith(".")));
                         }
                     }
                 }
@@ -471,6 +487,33 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(i);
             finish();
+            return;
+        }
+        if (!item.dir && !com.zfile.app.install.ApkInstaller.isPackage(item.name)
+                && com.zfile.app.archive.ArchiveEngine.isArchive(item.name)) {
+            File direct = new File(item.path);
+            if (direct.isFile() && direct.canRead()) {
+                Intent i = new Intent(this, ArchiveActivity.class);
+                i.putExtra(ArchiveActivity.EXTRA_PATH, item.path);
+                startActivity(i);
+                return;
+            }
+            com.zfile.app.shell.Privilege.pool().execute(() -> {
+                File ready = com.zfile.app.open.OpenHelper.materialize(this, item.path);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (ready == null) {
+                        Toast.makeText(this, getString(R.string.toast_failed, item.name),
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Intent i = new Intent(this, ArchiveActivity.class);
+                    i.putExtra(ArchiveActivity.EXTRA_PATH, ready.getAbsolutePath());
+                    startActivity(i);
+                });
+            });
             return;
         }
         com.zfile.app.open.OpenHelper.open(this, item.path, item.name);

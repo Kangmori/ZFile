@@ -41,6 +41,7 @@ public class PullRefreshLayout extends FrameLayout {
     private Listener listener;
 
     private boolean enabled = true;
+    private boolean indexHoldEnabled = true;
     private float downY;
     private long holdStart;
     private boolean holding;
@@ -59,6 +60,15 @@ public class PullRefreshLayout extends FrameLayout {
 
     public void setPullEnabled(boolean on) {
         enabled = on;
+    }
+
+    public void setIndexHoldEnabled(boolean on) {
+        indexHoldEnabled = on;
+        if (!on) {
+            holding = false;
+            armedForIndex = false;
+            handler.removeCallbacks(tick);
+        }
     }
 
     public void setListener(Listener listener) {
@@ -139,8 +149,8 @@ public class PullRefreshLayout extends FrameLayout {
         }
         hint.setAlpha(Math.max(0.25f, Math.min(1f, dy / refreshAt)));
 
-        if (dy < holdAt) {
-            // stepped back above the hold zone: drop the countdown
+        if (!indexHoldEnabled || dy < holdAt) {
+            // stepped back above the hold zone (or index hold disabled): drop the countdown
             holding = false;
             armedForIndex = false;
             handler.removeCallbacks(tick);
@@ -187,6 +197,12 @@ public class PullRefreshLayout extends FrameLayout {
             handler.postDelayed(this, 200);
         }
     };
+
+    @Override
+    protected void onDetachedFromWindow() {
+        reset();
+        super.onDetachedFromWindow();
+    }
 
     private void reset() {
         holding = false;

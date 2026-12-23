@@ -16,7 +16,7 @@ import com.zfile.app.install.ApkInstaller;
 import com.zfile.app.shell.Privilege;
 
 import java.io.File;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -62,21 +62,20 @@ public final class OpenHelper {
             return;
         }
         long now = System.currentTimeMillis();
-        long total = 0;
         for (File f : files) {
-            if (now - f.lastModified() > MAX_AGE_MS) {
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
-            } else {
-                total += f.length();
-            }
+            pruneEntry(f, now);
+        }
+        List<File> remaining = new ArrayList<>();
+        collectFiles(dir, remaining);
+        long total = 0;
+        for (File f : remaining) {
+            total += f.length();
         }
         if (total <= MAX_BYTES) {
             return;
         }
-        List<File> rest = Arrays.asList(dir.listFiles() == null ? new File[0] : dir.listFiles());
-        rest.sort(Comparator.comparingLong(File::lastModified));
-        for (File f : rest) {
+        remaining.sort(Comparator.comparingLong(File::lastModified));
+        for (File f : remaining) {
             if (total <= MAX_BYTES) {
                 break;
             }
@@ -84,6 +83,86 @@ public final class OpenHelper {
             //noinspection ResultOfMethodCallIgnored
             f.delete();
         }
+        pruneEmptyDirs(dir, false);
+    }
+
+    private static void pruneEntry(File f, long now) {
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) {
+                    pruneEntry(k, now);
+                }
+            }
+            File[] left = f.listFiles();
+            if (left == null || left.length == 0) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        } else if (now - f.lastModified() > MAX_AGE_MS) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        }
+    }
+
+    private static void collectFiles(File f, List<File> out) {
+        File[] kids = f.listFiles();
+        if (kids == null) {
+            return;
+        }
+        for (File k : kids) {
+            if (k.isDirectory()) {
+                collectFiles(k, out);
+            } else {
+                out.add(k);
+            }
+        }
+    }
+
+    private static void pruneEmptyDirs(File dir, boolean removeSelf) {
+        File[] kids = dir.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                if (k.isDirectory()) {
+                    pruneEmptyDirs(k, true);
+                }
+            }
+        }
+        if (removeSelf) {
+            File[] left = dir.listFiles();
+            if (left == null || left.length == 0) {
+                //noinspection ResultOfMethodCallIgnored
+                dir.delete();
+            }
+        }
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) {
+                    deleteRecursive(k);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    private static long sizeRecursive(File f) {
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids == null) {
+                return 0;
+            }
+            long total = 0;
+            for (File k : kids) {
+                total += sizeRecursive(k);
+            }
+            return total;
+        }
+        return f.length();
     }
 
     /** Wipes every export; used when the user clears them from settings. */
@@ -93,21 +172,42 @@ public final class OpenHelper {
             return;
         }
         for (File f : files) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
+            deleteRecursive(f);
         }
     }
 
     public static long exportBytes(Context ctx) {
-        File[] files = exportDir(ctx).listFiles();
-        if (files == null) {
-            return 0;
+        return sizeRecursive(exportDir(ctx));
+    }
+
+    private static String shortHash(String text) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] d = md.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 5; i++) {
+                sb.append(String.format(Locale.US, "%02x", d[i]));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return Integer.toHexString(text.hashCode());
         }
-        long total = 0;
-        for (File f : files) {
-            total += f.length();
+    }
+
+    private static String safeName(String name) {
+        if (name == null) {
+            return "incoming";
         }
-        return total;
+        String n = name.replace('\\', '/');
+        int slash = n.lastIndexOf('/');
+        if (slash >= 0) {
+            n = n.substring(slash + 1);
+        }
+        n = n.trim();
+        if (n.isEmpty() || ".".equals(n) || "..".equals(n)) {
+            return "incoming";
+        }
+        return n;
     }
 
     /**
@@ -119,11 +219,10 @@ public final class OpenHelper {
         if (src.isFile() && src.canRead()) {
             return src;
         }
-        File dir = exportDir(ctx);
-        File dst = new File(dir, src.getName());
-        if (dst.isFile() && dst.length() > 0 && dst.lastModified() >= src.lastModified()) {
-            return dst;                       // an up-to-date copy is already there
-        }
+        File sub = new File(exportDir(ctx), shortHash(path));
+        //noinspection ResultOfMethodCallIgnored
+        sub.mkdirs();
+        File dst = new File(sub, safeName(src.getName()));
         //noinspection ResultOfMethodCallIgnored
         dst.delete();
         String out = dst.getAbsolutePath();
@@ -153,17 +252,22 @@ public final class OpenHelper {
                         new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
                         null, null, null);
                 if (c != null) {
-                    if (c.moveToFirst()) {
-                        String shown = c.getString(0);
-                        if (shown != null && !shown.isEmpty()) {
-                            fileName = shown;
+                    try {
+                        if (c.moveToFirst()) {
+                            String shown = c.getString(0);
+                            if (shown != null && !shown.isEmpty()) {
+                                fileName = shown;
+                            }
                         }
+                    } finally {
+                        c.close();
                     }
-                    c.close();
                 }
             }
-            File dir = exportDir(ctx);
-            File dst = new File(dir, fileName);
+            File sub = new File(exportDir(ctx), shortHash(uri.toString()));
+            //noinspection ResultOfMethodCallIgnored
+            sub.mkdirs();
+            File dst = new File(sub, safeName(fileName));
             try (java.io.InputStream in = ctx.getContentResolver().openInputStream(uri);
                  java.io.OutputStream out = new java.io.FileOutputStream(dst)) {
                 if (in == null) {
@@ -215,13 +319,29 @@ public final class OpenHelper {
         if (TextEditor.isText(shown) && TextEditor.open(act, path, shown)) {
             return;
         }
-        File ready = materialize(act, path);
-        if (ready == null) {
-            android.widget.Toast.makeText(act,
-                    act.getString(R.string.toast_failed, shown),
-                    android.widget.Toast.LENGTH_SHORT).show();
+        File direct = path == null ? null : new File(path);
+        if (direct != null && direct.isFile() && direct.canRead()) {
+            dispatchView(act, direct, shown);
             return;
         }
+        Privilege.pool().execute(() -> {
+            File ready = path == null ? null : materialize(act, path);
+            act.runOnUiThread(() -> {
+                if (act.isFinishing() || act.isDestroyed()) {
+                    return;
+                }
+                if (ready == null) {
+                    android.widget.Toast.makeText(act,
+                            act.getString(R.string.toast_failed, shown),
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dispatchView(act, ready, shown);
+            });
+        });
+    }
+
+    private static void dispatchView(android.app.Activity act, File ready, String shown) {
         Intent view = viewIntent(act, ready, shown);
         try {
             if (act.getPackageManager().resolveActivity(view,

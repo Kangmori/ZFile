@@ -46,10 +46,12 @@ public class App extends Application {
                 Prefs.getInt(Prefs.KEY_INDEX_KB, 0) * 1024L);
 
         applyDynamicColor();
-        try {
-            com.zfile.app.index.IndexWatcher.start();
-        } catch (Throwable t) {
-            Log.w(TAG, "watcher: " + t);
+        if (isMainProcess() && Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
+            try {
+                com.zfile.app.index.IndexWatcher.start();
+            } catch (Throwable t) {
+                Log.w(TAG, "watcher: " + t);
+            }
         }
         applyTheme();
         applyLanguage();
@@ -152,6 +154,30 @@ public class App extends Application {
         }
     }
 
+    public static boolean isMainProcess() {
+        if (sInstance == null) {
+            return true;
+        }
+        String pkg = sInstance.getPackageName();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return pkg.equals(Application.getProcessName());
+        }
+        try (java.io.FileInputStream in = new java.io.FileInputStream("/proc/self/cmdline")) {
+            byte[] buf = new byte[256];
+            int n = in.read(buf);
+            if (n > 0) {
+                int len = 0;
+                while (len < n && buf[len] != 0) {
+                    len++;
+                }
+                String name = new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8).trim();
+                return pkg.equals(name);
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
     // ------------------------------------------------------------------ diag
 
     private void installCrashLog() {
@@ -159,7 +185,12 @@ public class App extends Application {
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             StringWriter sw = new StringWriter();
             e.printStackTrace(new PrintWriter(sw));
-            diag("UNCAUGHT thread=" + t.getName() + "\n" + sw);
+            String msg = "UNCAUGHT thread=" + t.getName() + "\n" + sw;
+            Log.e(TAG, msg);
+            try {
+                write(msg);
+            } catch (Throwable ignored) {
+            }
             if (prev != null) {
                 prev.uncaughtException(t, e);
             }

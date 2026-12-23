@@ -72,11 +72,12 @@ public class TextActivity extends AppCompatActivity {
     private float touchDownY;
     private float touchDownX;
     private float scrollLastY;
+    private float scrollLastX;
     private long touchDownTime;
     private boolean scrollDragging;
     private boolean longPressFired;
     /** Charset used to read and write; detected from the file unless the user picks one. */
-    private String charset = "UTF-8";
+    private String charset;
     private android.os.Handler ui;
     private Runnable pendingHighlight;
     private View findBar;
@@ -168,6 +169,7 @@ public class TextActivity extends AppCompatActivity {
                     updateStatus();
                 }
                 rebuildLineStarts();
+                gutter.invalidateMapping();
                 gutter.setLineCount(Math.max(1, editor.getLineCount()));
                 if (scrollPad != null) {
                     scrollPad.invalidate();
@@ -211,7 +213,7 @@ public class TextActivity extends AppCompatActivity {
 
             @Override
             public void afterTextChanged(Editable s) {
-                findStep(1);            // jumping as you type is what people expect
+                findStep(1, false);     // jump without stealing focus from the find box
             }
         });
 
@@ -296,10 +298,27 @@ public class TextActivity extends AppCompatActivity {
             applyLock();
             return;
         }
-        if (!Privilege.isAvailable()) {
+        if (Privilege.shell() != null) {
+            showElevateDialog();
+            return;
+        }
+        if (Privilege.mode() == Privilege.MODE_NONE) {
             toast(getString(R.string.editor_no_write));
             return;
         }
+        Privilege.refresh((ok, detail) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (ok) {
+                showElevateDialog();
+            } else {
+                toast(getString(R.string.editor_no_write));
+            }
+        }));
+    }
+
+    private void showElevateDialog() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.editor_unlock)
                 .setMessage(R.string.editor_elevate)
@@ -318,7 +337,7 @@ public class TextActivity extends AppCompatActivity {
         if (show) {
             findInput.requestFocus();
             findInput.setSelection(findInput.getText().length());
-            findStep(1);
+            findStep(1, false);
         } else {
             hideKeyboard();
             findInput.clearFocus();
@@ -328,6 +347,10 @@ public class TextActivity extends AppCompatActivity {
 
     /** Moves the selection to the next (or previous) occurrence, wrapping around. */
     private void findStep(int direction) {
+        findStep(direction, false);
+    }
+
+    private void findStep(int direction, boolean focusEditor) {
         if (editor == null) {
             return;
         }
@@ -342,10 +365,7 @@ public class TextActivity extends AppCompatActivity {
             status.setText(getString(R.string.find_none));
             return;
         }
-        int from = editor.getSelectionEnd();
-        if (from < 0) {
-            from = 0;
-        }
+        int from = Math.max(0, Math.max(editor.getSelectionStart(), editor.getSelectionEnd()));
         int at;
         if (direction > 0) {
             at = hay.indexOf(needle, from);
@@ -353,7 +373,7 @@ public class TextActivity extends AppCompatActivity {
                 at = hay.indexOf(needle);
             }
         } else {
-            int start = Math.max(0, editor.getSelectionStart() - 1);
+            int start = Math.max(0, Math.min(editor.getSelectionStart(), editor.getSelectionEnd()) - 1);
             at = hay.lastIndexOf(needle, start);
             if (at < 0) {
                 at = hay.lastIndexOf(needle);
@@ -363,10 +383,29 @@ public class TextActivity extends AppCompatActivity {
             status.setText(getString(R.string.find_none));
             return;
         }
-        editor.requestFocus();
+        if (focusEditor) {
+            editor.requestFocus();
+        }
         editor.setSelection(at, at + needle.length());
+        scrollToOffset(at);
         int index = countMatches(hay.substring(0, at), needle) + 1;
         status.setText(getString(R.string.find_count, index, total));
+    }
+
+    private void scrollToOffset(int offset) {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) {
+            return;
+        }
+        int line = layout.getLineForOffset(Math.max(0, Math.min(offset, editor.length())));
+        int lineTop = layout.getLineTop(line);
+        int viewport = editor.getHeight() - editor.getTotalPaddingTop()
+                - editor.getTotalPaddingBottom();
+        if (viewport <= 0) {
+            return;
+        }
+        int targetY = Math.max(0, Math.min(editorScrollRange(), lineTop - viewport / 3));
+        editor.scrollTo(editor.getScrollX(), targetY);
     }
 
     private static int countMatches(String hay, String needle) {
@@ -392,22 +431,26 @@ public class TextActivity extends AppCompatActivity {
         if (needle.isEmpty()) {
             return;
         }
-        int start = editor.getSelectionStart();
-        int end = editor.getSelectionEnd();
-        String selected = editor.getText().toString()
-                .substring(Math.max(0, start), Math.max(0, end));
+        int len = editor.length();
+        int rawStart = editor.getSelectionStart();
+        int rawEnd = editor.getSelectionEnd();
+        int start = Math.max(0, Math.min(len, Math.min(rawStart, rawEnd)));
+        int end = Math.max(0, Math.min(len, Math.max(rawStart, rawEnd)));
+        String selected = editor.getText().toString().substring(start, end);
         if (!needle.equals(selected)) {
-            findStep(1);
-            start = editor.getSelectionStart();
-            end = editor.getSelectionEnd();
-            selected = editor.getText().toString()
-                    .substring(Math.max(0, start), Math.max(0, end));
+            findStep(1, false);
+            len = editor.length();
+            rawStart = editor.getSelectionStart();
+            rawEnd = editor.getSelectionEnd();
+            start = Math.max(0, Math.min(len, Math.min(rawStart, rawEnd)));
+            end = Math.max(0, Math.min(len, Math.max(rawStart, rawEnd)));
+            selected = editor.getText().toString().substring(start, end);
             if (!needle.equals(selected)) {
                 return;
             }
         }
         editor.getText().replace(start, end, replaceInput.getText().toString());
-        findStep(1);
+        findStep(1, false);
     }
 
     private void replaceAll() {
@@ -452,7 +495,7 @@ public class TextActivity extends AppCompatActivity {
                 dirty = false;
                 rebuildLineStarts();
                 applyLock();
-                rebuildLineStarts();
+                gutter.invalidateMapping();
                 gutter.setLineCount(Math.max(1, editor.getLineCount()));
                 if (scrollPad != null) {
                     scrollPad.invalidate();
@@ -465,14 +508,15 @@ public class TextActivity extends AppCompatActivity {
     /** Lets the user override the detected charset and re-reads the file. */
     private void pickEncoding() {
         final String[] names = {"UTF-8", "GBK", "GB18030"};
+        String active = charset == null ? "UTF-8" : charset;
         int checked = 0;
         for (int i = 0; i < names.length; i++) {
-            if (names[i].equalsIgnoreCase(charset)) {
+            if (names[i].equalsIgnoreCase(active)) {
                 checked = i;
             }
         }
         new MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.menu_encoding) + " · " + charset)
+                .setTitle(getString(R.string.menu_encoding) + " · " + active)
                 .setSingleChoiceItems(names, checked, (d, w) -> {
                     charset = names[w];
                     d.dismiss();
@@ -501,6 +545,9 @@ public class TextActivity extends AppCompatActivity {
 
     private String read(String p) throws Exception {
         File f = new File(p);
+        if (f.isFile() && f.length() > TextEditor.MAX_BYTES) {
+            throw new IllegalStateException(getString(R.string.file_too_large));
+        }
         if (f.isFile() && f.canRead()) {
             try (FileInputStream in = new FileInputStream(f)) {
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -519,6 +566,9 @@ public class TextActivity extends AppCompatActivity {
         Shell.Result r = Privilege.run("cat " + Shell.quote(p));
         if (r == null || !r.ok()) {
             throw new IllegalStateException(r == null ? "no privilege" : r.output);
+        }
+        if (charset == null) {
+            charset = "UTF-8";
         }
         return r.output;
     }
@@ -558,13 +608,56 @@ public class TextActivity extends AppCompatActivity {
     }
 
     private void write(String p, String text) throws Exception {
-        byte[] bytes = text.getBytes(charset);
+        String enc = charset == null ? "UTF-8" : charset;
+        byte[] bytes = text.getBytes(enc);
+        if (incoming != null && "content".equals(incoming.getScheme())) {
+            java.io.OutputStream out = null;
+            try {
+                out = getContentResolver().openOutputStream(incoming, "wt");
+            } catch (Throwable ignored) {
+            }
+            if (out == null) {
+                out = getContentResolver().openOutputStream(incoming, "w");
+            }
+            if (out == null) {
+                throw new IllegalStateException("cannot open destination stream");
+            }
+            try (java.io.OutputStream os = out) {
+                os.write(bytes);
+            }
+            try (FileOutputStream cacheOut = new FileOutputStream(new File(p))) {
+                cacheOut.write(bytes);
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
         File f = new File(p);
         try (FileOutputStream out = new FileOutputStream(f)) {
             out.write(bytes);
             return;
         } catch (Throwable direct) {
             App.diag("direct write failed, trying shell: " + direct);
+        }
+        File tmp = null;
+        try {
+            File dir = com.zfile.app.open.OpenHelper.exportDir(this);
+            tmp = File.createTempFile("zfile-save-", ".tmp", dir);
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(bytes);
+            }
+            Shell.Result r = Privilege.run(
+                    "cp -f " + Shell.quote(tmp.getAbsolutePath()) + " " + Shell.quote(p));
+            if (r != null && r.ok()) {
+                return;
+            }
+            App.diag("temp copy write failed: " + (r == null ? "null" : r.output));
+        } catch (Throwable tmpErr) {
+            App.diag("temp file write failed: " + tmpErr);
+        } finally {
+            if (tmp != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         }
         if (bytes.length > SHELL_WRITE_LIMIT) {
             throw new IllegalStateException("file too large for shell write");
@@ -595,6 +688,7 @@ public class TextActivity extends AppCompatActivity {
             touchDownY = ev.getY();
             touchDownX = ev.getX();
             scrollLastY = ev.getY();
+            scrollLastX = ev.getX();
             touchDownTime = ev.getEventTime();
             scrollDragging = false;
             longPressFired = false;
@@ -616,24 +710,36 @@ public class TextActivity extends AppCompatActivity {
         if (action == android.view.MotionEvent.ACTION_MOVE) {
             float dyTotal = ev.getY() - touchDownY;
             float dxTotal = ev.getX() - touchDownX;
-            if (!scrollDragging && Math.abs(dyTotal) > slop
-                    && Math.abs(dyTotal) >= Math.abs(dxTotal)) {
-                scrollDragging = true;
-                scrollLastY = ev.getY();
-                cancelLongPress();
-            } else if (Math.abs(dxTotal) > slop) {
+            if (!scrollDragging && (Math.abs(dyTotal) > slop
+                    || (!wrap && Math.abs(dxTotal) > slop))) {
+                if (Math.abs(dyTotal) >= Math.abs(dxTotal) || !wrap) {
+                    scrollDragging = true;
+                    scrollLastY = ev.getY();
+                    scrollLastX = ev.getX();
+                    cancelLongPress();
+                } else {
+                    cancelLongPress();
+                }
+            } else if (!scrollDragging && Math.abs(dxTotal) > slop) {
                 cancelLongPress();
             }
             if (!scrollDragging) {
                 return true;
             }
-            int range = editorScrollRange();
-            int moved = Math.round(scrollLastY - ev.getY());
-            int target = Math.max(0, Math.min(range, editor.getScrollY() + moved));
-            if (target != editor.getScrollY()) {
-                editor.scrollTo(editor.getScrollX(), target);
+            int rangeY = editorScrollRange();
+            int movedY = Math.round(scrollLastY - ev.getY());
+            int targetY = Math.max(0, Math.min(rangeY, editor.getScrollY() + movedY));
+            int targetX = editor.getScrollX();
+            if (!wrap) {
+                int rangeX = editorScrollRangeX();
+                int movedX = Math.round(scrollLastX - ev.getX());
+                targetX = Math.max(0, Math.min(rangeX, editor.getScrollX() + movedX));
+            }
+            if (targetX != editor.getScrollX() || targetY != editor.getScrollY()) {
+                editor.scrollTo(targetX, targetY);
             }
             scrollLastY = ev.getY();
+            scrollLastX = ev.getX();
             return true;
         }
         if (action == android.view.MotionEvent.ACTION_UP
@@ -642,26 +748,31 @@ public class TextActivity extends AppCompatActivity {
             boolean wasDragging = scrollDragging;
             scrollDragging = false;
             float scrollVy = 0f;
+            float scrollVx = 0f;
             if (velocity != null) {
                 velocity.computeCurrentVelocity(1000, 8000f);
                 scrollVy = -velocity.getYVelocity();
+                scrollVx = -velocity.getXVelocity();
             }
-            if (Math.abs(scrollVy) < 1f && wasDragging) {
+            if (Math.abs(scrollVy) < 1f && Math.abs(scrollVx) < 1f && wasDragging) {
                 long dt = ev.getEventTime() - touchDownTime;
-                float dy = touchDownY - ev.getY();
                 if (dt > 0 && dt < 500) {
-                    scrollVy = dy * 1000f / dt;
+                    scrollVy = (touchDownY - ev.getY()) * 1000f / dt;
+                    scrollVx = (touchDownX - ev.getX()) * 1000f / dt;
                 }
             }
             releaseVelocity();
             if (wasDragging && action == android.view.MotionEvent.ACTION_UP) {
                 float min = android.view.ViewConfiguration.get(this)
                         .getScaledMinimumFlingVelocity();
-                if (Math.abs(scrollVy) > min) {
-                    int range = editorScrollRange();
-                    if (range > 0) {
-                        flingScroller.fling(0, editor.getScrollY(), 0, Math.round(scrollVy),
-                                0, 0, 0, range);
+                int vx = wrap ? 0 : Math.round(scrollVx);
+                int vy = Math.round(scrollVy);
+                if (Math.abs(vy) > min || Math.abs(vx) > min) {
+                    int rangeY = editorScrollRange();
+                    int rangeX = wrap ? 0 : editorScrollRangeX();
+                    if (rangeY > 0 || rangeX > 0) {
+                        flingScroller.fling(editor.getScrollX(), editor.getScrollY(),
+                                vx, vy, 0, rangeX, 0, rangeY);
                         editor.postOnAnimation(flingStep);
                     }
                 }
@@ -742,10 +853,29 @@ public class TextActivity extends AppCompatActivity {
             if (flingScroller == null || !flingScroller.computeScrollOffset()) {
                 return;
             }
-            editor.scrollTo(editor.getScrollX(), flingScroller.getCurrY());
+            editor.scrollTo(flingScroller.getCurrX(), flingScroller.getCurrY());
             editor.postOnAnimation(this);
         }
     };
+
+    /** How far the editor can scroll horizontally when wrap is off. */
+    private int editorScrollRangeX() {
+        android.text.Layout layout = editor.getLayout();
+        if (layout == null) {
+            return 0;
+        }
+        float maxW = 0f;
+        int lines = layout.getLineCount();
+        for (int i = 0; i < lines; i++) {
+            float lw = layout.getLineWidth(i);
+            if (lw > maxW) {
+                maxW = lw;
+            }
+        }
+        int viewport = editor.getWidth() - editor.getTotalPaddingLeft()
+                - editor.getTotalPaddingRight();
+        return Math.max(0, (int) Math.ceil(maxW) - viewport);
+    }
 
     /** How far the editor can scroll vertically. */
     private int editorScrollRange() {
@@ -820,8 +950,11 @@ public class TextActivity extends AppCompatActivity {
                 return;
             }
             android.text.Editable body = editor.getText();
+            boolean dark = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
             com.zfile.app.media.Highlighter.apply(body,
-                    path == null ? "" : new File(path).getName());
+                    path == null ? "" : new File(path).getName(), dark);
             gutter.setLineCount(Math.max(1, editor.getLineCount()));
         };
         ui.postDelayed(pendingHighlight, HIGHLIGHT_DELAY);
@@ -853,6 +986,25 @@ public class TextActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.editor_discard, (d, w) -> finish())
                 .show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (ui != null) {
+            if (pendingHighlight != null) {
+                ui.removeCallbacks(pendingHighlight);
+                pendingHighlight = null;
+            }
+            ui.removeCallbacks(longPressAction);
+        }
+        if (editor != null) {
+            editor.removeCallbacks(flingStep);
+        }
+        if (flingScroller != null) {
+            flingScroller.abortAnimation();
+        }
+        releaseVelocity();
+        super.onDestroy();
     }
 
     @Override

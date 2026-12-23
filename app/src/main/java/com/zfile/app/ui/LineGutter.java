@@ -43,8 +43,11 @@ public class LineGutter extends View {
 
     public void attach(EditText editor) {
         this.editor = editor;
-        editor.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> invalidate());
         invalidate();
+    }
+
+    public void invalidateMapping() {
+        mappedLength = -1;
     }
 
     public void setLineCount(int lines) {
@@ -99,11 +102,12 @@ public class LineGutter extends View {
             lineHeight = editor.getLineHeight();
         }
         int scrollY = editor.getScrollY();
-        int top = getPaddingTop();
+        int top = editor.getTotalPaddingTop();
         int first = layout.getLineForVertical(Math.max(0, scrollY));
         int last = layout.getLineForVertical(
                 Math.min(layout.getHeight(), scrollY + getHeight()));
-        int cursorLine = layout.getLineForOffset(editor.getSelectionEnd());
+        int selEnd = Math.max(0, Math.min(editor.getSelectionEnd(), editor.length()));
+        int cursorLine = layout.getLineForOffset(selEnd);
         ensureMapping(layout);
         for (int line = first; line <= last; line++) {
             // wrapped rows repeat their logical line: print the number only on the first row

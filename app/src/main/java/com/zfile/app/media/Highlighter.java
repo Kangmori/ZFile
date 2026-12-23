@@ -1,6 +1,5 @@
 package com.zfile.app.media;
 
-import android.graphics.Color;
 import android.text.Spannable;
 import android.text.style.ForegroundColorSpan;
 
@@ -9,26 +8,32 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Very small syntax colouring for the editor: strings, comments and numbers.
+ * Very small syntax colouring for the editor: strings, comments, numbers and keywords.
  *
- * <p>Deliberately simple — a handful of regexes applied to the whole buffer. It runs after a
- * pause in typing rather than on every keystroke, so it never fights the cursor.
+ * <p>Uses one combined single-pass regex ordered by precedence so comments inside strings
+ * stay strings, and keywords/numbers inside comments or strings stay untouched.
  */
 public final class Highlighter {
 
-    private static final int COMMENT = 0xFF6A9955;
-    private static final int STRING = 0xFFCE9178;
-    private static final int NUMBER = 0xFFB5CEA8;
-    private static final int KEYWORD = 0xFF569CD6;
+    private static final int DARK_COMMENT = 0xFF6A9955;
+    private static final int DARK_STRING = 0xFFCE9178;
+    private static final int DARK_NUMBER = 0xFFB5CEA8;
+    private static final int DARK_KEYWORD = 0xFF569CD6;
 
-    private static final Pattern STRINGS = Pattern.compile("\"([^\"\\\\\\n]|\\\\.)*\"|'([^'\\\\\\n]|\\\\.)*'");
-    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*|#[^\\n]*");
-    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
-    private static final Pattern NUMBERS = Pattern.compile("\\b\\d+(\\.\\d+)?\\b");
-    private static final Pattern KEYWORDS = Pattern.compile(
-            "\\b(public|private|protected|static|final|class|interface|enum|void|int|long|"
-                    + "boolean|String|if|else|for|while|return|new|import|package|try|catch|"
-                    + "def|function|const|let|var|fun|val|null|true|false|None|True|False)\\b");
+    private static final int LIGHT_COMMENT = 0xFF008000;
+    private static final int LIGHT_STRING = 0xFFA31515;
+    private static final int LIGHT_NUMBER = 0xFF098658;
+    private static final int LIGHT_KEYWORD = 0xFF0000FF;
+
+    private static final Pattern TOKEN = Pattern.compile(
+            "(/\\*.*?\\*/)"                                                 // 1: block comment
+                    + "|(//[^\\n]*|#[^\\n]*)"                               // 2: line comment
+                    + "|(\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*')" // 3: string
+                    + "|(\\b\\d+(?:\\.\\d+)?\\b)"                           // 4: number
+                    + "|(\\b(?:public|private|protected|static|final|class|interface|enum|void|"
+                    + "int|long|boolean|String|if|else|for|while|return|new|import|package|try|"
+                    + "catch|def|function|const|let|var|fun|val|null|true|false|None|True|False)\\b)",
+            Pattern.DOTALL);
 
     private Highlighter() {
     }
@@ -44,24 +49,36 @@ public final class Highlighter {
                 || n.endsWith(".yml") || n.endsWith(".yaml") || n.endsWith(".md");
     }
 
-    /** Paints the buffer in place; spans are cleared first. */
+    /** Paints the buffer in place using the dark palette; spans are cleared first. */
     public static void apply(Spannable text, String name) {
+        apply(text, name, true);
+    }
+
+    /** Paints the buffer in place with a light or dark palette; spans are cleared first. */
+    public static void apply(Spannable text, String name, boolean dark) {
         for (ForegroundColorSpan s : text.getSpans(0, text.length(), ForegroundColorSpan.class)) {
             text.removeSpan(s);
         }
         if (!supported(name) || text.length() > 400_000) {
             return;
         }
-        String body = text.toString();
-        paint(text, BLOCK_COMMENT.matcher(body), COMMENT);
-        paint(text, LINE_COMMENT.matcher(body), COMMENT);
-        paint(text, STRINGS.matcher(body), STRING);
-        paint(text, NUMBERS.matcher(body), NUMBER);
-        paint(text, KEYWORDS.matcher(body), KEYWORD);
-    }
+        int comment = dark ? DARK_COMMENT : LIGHT_COMMENT;
+        int string = dark ? DARK_STRING : LIGHT_STRING;
+        int number = dark ? DARK_NUMBER : LIGHT_NUMBER;
+        int keyword = dark ? DARK_KEYWORD : LIGHT_KEYWORD;
 
-    private static void paint(Spannable text, Matcher m, int color) {
+        Matcher m = TOKEN.matcher(text.toString());
         while (m.find()) {
+            int color;
+            if (m.start(1) >= 0 || m.start(2) >= 0) {
+                color = comment;
+            } else if (m.start(3) >= 0) {
+                color = string;
+            } else if (m.start(4) >= 0) {
+                color = number;
+            } else {
+                color = keyword;
+            }
             text.setSpan(new ForegroundColorSpan(color), m.start(), m.end(),
                     Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
@@ -71,13 +88,13 @@ public final class Highlighter {
     static int colorOf(int which) {
         switch (which) {
             case 0:
-                return COMMENT;
+                return DARK_COMMENT;
             case 1:
-                return STRING;
+                return DARK_STRING;
             case 2:
-                return NUMBER;
+                return DARK_NUMBER;
             default:
-                return KEYWORD;
+                return DARK_KEYWORD;
         }
     }
 }

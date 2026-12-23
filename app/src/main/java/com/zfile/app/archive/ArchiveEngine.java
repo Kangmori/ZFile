@@ -193,6 +193,37 @@ public final class ArchiveEngine {
         return list(archive, null);
     }
 
+    private static boolean isPasswordError(Throwable t) {
+        String msg = t == null ? null : t.getMessage();
+        if (msg == null) {
+            return false;
+        }
+        String m = msg.toLowerCase(Locale.ROOT);
+        return m.contains("wrong password") || m.contains("can not open encrypted")
+                || m.contains("encrypted archive");
+    }
+
+    private static boolean isStreamingKind(Kind kind) {
+        switch (kind) {
+            case TAR:
+            case TGZ:
+            case TBZ2:
+            case TXZ:
+            case TLZ4:
+            case TZST:
+            case GZ:
+            case BZ2:
+            case XZ:
+            case ZST:
+            case LZ4:
+            case AR:
+            case CPIO:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     public static List<Entry> list(File archive, String password) throws Exception {
         Kind kind = detect(archive.getName());
         List<Entry> out = new ArrayList<>();
@@ -202,8 +233,11 @@ public final class ArchiveEngine {
                     try {
                         out.addAll(Native7z.list(archive, password));
                         break;
-                    } catch (Throwable t) {
-                        App.diag("native7z list failed, falling back: " + t);
+                    } catch (Exception e) {
+                        if (isPasswordError(e)) {
+                            throw e;
+                        }
+                        App.diag("native7z list failed, falling back: " + e);
                     }
                 }
                 try (SevenZFile sz = open7z(archive, password)) {
@@ -219,8 +253,11 @@ public final class ArchiveEngine {
                     try {
                         out.addAll(Native7z.list(archive, password));
                         break;
-                    } catch (Throwable t) {
-                        App.diag("native7z rar list failed, falling back: " + t);
+                    } catch (Exception e) {
+                        if (isPasswordError(e)) {
+                            throw e;
+                        }
+                        App.diag("native7z rar list failed, falling back: " + e);
                     }
                 }
                 com.github.junrar.Archive a = openRar(archive);
@@ -296,13 +333,17 @@ public final class ArchiveEngine {
             throw new IOException("cannot create " + destDir);
         }
         long expected = 0;
-        try {
-            for (Entry e : list(archive, password)) {
-                if (!e.dir && selected(only, e.name)) {
-                    expected += Math.max(0, e.size);
+        if (isStreamingKind(kind)) {
+            expected = archive.length();
+        } else {
+            try {
+                for (Entry e : list(archive, password)) {
+                    if (!e.dir && selected(only, e.name)) {
+                        expected += Math.max(0, e.size);
+                    }
                 }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         final long total = Math.max(1, expected);
 
@@ -314,8 +355,11 @@ public final class ArchiveEngine {
                     try {
                         written = Native7z.extract(archive, destDir, password, ow, only, cb);
                         break;
-                    } catch (Throwable t) {
-                        App.diag("native7z extract failed, falling back: " + t);
+                    } catch (Exception e) {
+                        if (isPasswordError(e)) {
+                            throw e;
+                        }
+                        App.diag("native7z extract failed, falling back: " + e);
                     }
                 }
                 written = (kind == Kind.SEVENZ)
@@ -358,7 +402,8 @@ public final class ArchiveEngine {
             return true;
         }
         for (String s : only) {
-            if (name.startsWith(s + "/")) {
+            String prefix = s.endsWith("/") ? s : s + "/";
+            if (name.startsWith(prefix)) {
                 return true;
             }
         }
@@ -494,38 +539,39 @@ public final class ArchiveEngine {
 
     private static int extractZip4j(File archive, File destDir, Overwrite ow, String password,
                                     Set<String> only, Progress cb, long total) throws Exception {
-        net.lingala.zip4j.ZipFile zf = new net.lingala.zip4j.ZipFile(archive);
-        zf.setPassword(password.toCharArray());
         int files = 0;
         byte[] buf = new byte[64 * 1024];
         long done = 0;
-        for (net.lingala.zip4j.model.FileHeader h : zf.getFileHeaders()) {
-            if (!selected(only, h.getFileName())) {
-                continue;
-            }
-            if (h.isDirectory()) {
-                File d = safeChild(destDir, h.getFileName());
-                if (d != null) {
-                    d.mkdirs();
+        try (net.lingala.zip4j.ZipFile zf = new net.lingala.zip4j.ZipFile(archive)) {
+            zf.setPassword(password.toCharArray());
+            for (net.lingala.zip4j.model.FileHeader h : zf.getFileHeaders()) {
+                if (!selected(only, h.getFileName())) {
+                    continue;
                 }
-                continue;
-            }
-            File out = prepareOut(destDir, h.getFileName(), ow);
-            if (out == null) {
-                continue;
-            }
-            try (InputStream in = zf.getInputStream(h);
-                 OutputStream os = new BufferedOutputStream(new FileOutputStream(out))) {
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    os.write(buf, 0, n);
-                    done += n;
-                    if (cb != null) {
-                        cb.onProgress((int) Math.min(99, done * 100 / total), h.getFileName());
+                if (h.isDirectory()) {
+                    File d = safeChild(destDir, h.getFileName());
+                    if (d != null) {
+                        d.mkdirs();
+                    }
+                    continue;
+                }
+                File out = prepareOut(destDir, h.getFileName(), ow);
+                if (out == null) {
+                    continue;
+                }
+                try (InputStream in = zf.getInputStream(h);
+                     OutputStream os = new BufferedOutputStream(new FileOutputStream(out))) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        os.write(buf, 0, n);
+                        done += n;
+                        if (cb != null) {
+                            cb.onProgress((int) Math.min(99, done * 100 / total), h.getFileName());
+                        }
                     }
                 }
+                files++;
             }
-            files++;
         }
         return files;
     }

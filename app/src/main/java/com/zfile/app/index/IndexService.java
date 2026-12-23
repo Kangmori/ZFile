@@ -53,7 +53,7 @@ public class IndexService extends Service {
                 com.zfile.app.Prefs.KEY_INDEX_AT, 0) > 0) {
             return;
         }
-        if (com.zfile.app.Prefs.getInt(com.zfile.app.Prefs.KEY_INDEX_AT, 0) > 0) {
+        if (FileIndex.cachedRows() > 0) {
             return;                       // exists but incomplete: leave the choice to the user
         }
         startRebuild(ctx);
@@ -128,7 +128,8 @@ public class IndexService extends Service {
                         .setContentIntent(contentIntent())
                         .build();
                 postNotification(done);
-                stopForeground(false);
+                androidx.core.app.ServiceCompat.stopForeground(IndexService.this,
+                        androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH);
                 stopSelf();
             }
         };

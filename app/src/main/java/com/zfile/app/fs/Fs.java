@@ -90,7 +90,7 @@ public final class Fs {
     private static List<FileItem> shellList(File dir, boolean showHidden) {
         String q = Shell.quote(dir.getAbsolutePath());
         String cmd = "cd " + q + " 2>/dev/null || { echo \"#ZF_ERR_CD\"; exit 1; }\n"
-                + "stat -c '%F|%s|%Y|%n' -- * .[!.]* 2>/dev/null\n"
+                + "stat -c '%F|%s|%Y|%n' -- * .[!.]* ..?* 2>/dev/null\n"
                 + "echo \"#ZF_OK\"";
         Shell.Result r = Privilege.run(cmd);
         if (r == null) {
@@ -104,9 +104,10 @@ public final class Fs {
             App.diag("shell stat failed: " + dir + " -> " + r.output);
             return null;
         }
+        String base = dir.getAbsolutePath();
         List<FileItem> out = new ArrayList<>();
         for (String line : r.output.split("\n")) {
-            String s = line.trim();
+            String s = line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
             if (s.isEmpty() || s.startsWith("#ZF_")) {
                 continue;
             }
@@ -119,13 +120,16 @@ public final class Fs {
                 long size = Long.parseLong(parts[1].trim());
                 long mtime = Long.parseLong(parts[2].trim()) * 1000L;
                 String name = parts[3];
+                if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+                    continue;
+                }
                 boolean isDir = type.toLowerCase().contains("directory");
                 boolean hidden = name.startsWith(".");
                 if (hidden && !showHidden) {
                     continue;
                 }
-                out.add(new FileItem(dir.getAbsolutePath() + "/" + name, name,
-                        isDir, size, mtime, hidden));
+                String fullPath = "/".equals(base) ? "/" + name : base + "/" + name;
+                out.add(new FileItem(fullPath, name, isDir, size, mtime, hidden));
             } catch (Throwable t) {
                 App.diag("shell stat parse skip: " + s);
             }
@@ -152,13 +156,17 @@ public final class Fs {
     }
 
     public static boolean createFile(File f) {
+        if (exists(f)) {
+            return false;
+        }
         try {
             if (f.createNewFile()) {
                 return true;
             }
         } catch (Throwable ignored) {
         }
-        Shell.Result r = Privilege.run(": > " + Shell.quote(f.getAbsolutePath()));
+        String q = Shell.quote(f.getAbsolutePath());
+        Shell.Result r = Privilege.run("[ ! -e " + q + " ] && : > " + q);
         return r != null && r.ok();
     }
 
@@ -182,7 +190,28 @@ public final class Fs {
         return f.delete();
     }
 
+    /** True when dst equals src or sits inside src (prevents self-copy / self-move loops). */
+    public static boolean isSameOrDescendant(File src, File dst) {
+        String s = normalizePath(src);
+        String d = normalizePath(dst);
+        if (s.equals(d)) {
+            return true;
+        }
+        return d.startsWith(s.endsWith("/") ? s : s + "/");
+    }
+
+    private static String normalizePath(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Throwable ignored) {
+            return f.getAbsolutePath();
+        }
+    }
+
     public static boolean rename(File src, File dst) {
+        if (isSameOrDescendant(src, dst) && !normalizePath(src).equals(normalizePath(dst))) {
+            return false;
+        }
         if (src.renameTo(dst)) {
             return true;
         }
@@ -192,6 +221,9 @@ public final class Fs {
     }
 
     public static boolean copy(File src, File dst) {
+        if (isSameOrDescendant(src, dst)) {
+            return false;
+        }
         if (copyDirect(src, dst)) {
             return true;
         }

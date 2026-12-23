@@ -193,7 +193,6 @@ app/src/main/java/com/zfile/app/
 │   ├── Indexer.java          重建 / 刷新、分块遍历
 │   ├── IndexService.java     前台服务 + 进度通知
 │   ├── IndexWatcher.java     有上限的 FileObserver 集合、去抖更新
-│   ├── IndexActivity.java    索引页：状态、年龄、刷新、重建、删除
 │   └── CommonExt.java        常见扩展名白名单
 ├── install/ApkInstaller.java apk / apks / xapk 安装路径
 ├── media/Thumbs.java         图片、视频帧、APK 图标缩略图

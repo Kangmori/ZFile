@@ -3,12 +3,12 @@ package com.zfile.app.index;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
-import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.zfile.app.App;
 import com.zfile.app.FileItem;
+import com.zfile.app.Prefs;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -30,7 +30,7 @@ import java.util.Locale;
 public final class FileIndex extends SQLiteOpenHelper {
 
     private static final String DB = "fileindex.db";
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
 
     private static FileIndex instance;
 
@@ -71,7 +71,7 @@ public final class FileIndex extends SQLiteOpenHelper {
                 + " name TEXT, lname TEXT, dir INTEGER, size INTEGER, mtime INTEGER,"
                 + " gen INTEGER)");
         db.execSQL("CREATE INDEX i_lname ON t(lname)");
-        db.execSQL("CREATE VIRTUAL TABLE fts USING fts4(tok, content=\"\")");
+        db.execSQL("CREATE VIRTUAL TABLE fts USING fts4(tok)");
     }
 
     @Override
@@ -79,6 +79,10 @@ public final class FileIndex extends SQLiteOpenHelper {
         db.execSQL("DROP TABLE IF EXISTS t");
         db.execSQL("DROP TABLE IF EXISTS fts");
         onCreate(db);
+        Prefs.putInt(Prefs.KEY_INDEX_AT, 0);
+        Prefs.putInt(Prefs.KEY_INDEX_ROWS, 0);
+        Prefs.putInt(Prefs.KEY_INDEX_KB, 0);
+        setCached(0, 0);
     }
 
     // ------------------------------------------------------------------ write
@@ -95,7 +99,7 @@ public final class FileIndex extends SQLiteOpenHelper {
         if (oldId > 0) {
             db.delete("t", "id=?", new String[]{String.valueOf(oldId)});
             try {
-                db.execSQL("DELETE FROM fts WHERE docid=" + oldId);
+                db.execSQL("DELETE FROM fts WHERE docid=?", new Object[]{oldId});
             } catch (Throwable ignored) {
             }
         }
@@ -112,8 +116,7 @@ public final class FileIndex extends SQLiteOpenHelper {
             return;
         }
         try {
-            db.execSQL("INSERT INTO fts(docid, tok) VALUES(" + id + ", "
-                    + DatabaseUtils.sqlEscapeString(tokens(name)) + ")");
+            db.execSQL("INSERT INTO fts(docid, tok) VALUES(?, ?)", new Object[]{id, tokens(name)});
         } catch (Throwable t) {
             App.diag("fts insert failed: " + t);
         }
@@ -135,7 +138,7 @@ public final class FileIndex extends SQLiteOpenHelper {
             for (Long id : ids) {
                 removed += db.delete("t", "id=?", new String[]{String.valueOf(id)});
                 try {
-                    db.execSQL("DELETE FROM fts WHERE docid=" + id);
+                    db.execSQL("DELETE FROM fts WHERE docid=?", new Object[]{id});
                 } catch (Throwable ignored) {
                 }
             }
@@ -156,7 +159,7 @@ public final class FileIndex extends SQLiteOpenHelper {
             }
             db.delete("t", "path=?", new String[]{path});
             if (id > 0) {
-                db.execSQL("DELETE FROM fts WHERE docid=" + id);
+                db.execSQL("DELETE FROM fts WHERE docid=?", new Object[]{id});
             }
         } catch (Throwable ignored) {
         }
@@ -175,7 +178,7 @@ public final class FileIndex extends SQLiteOpenHelper {
             for (Long id : ids) {
                 db.delete("t", "id=?", new String[]{String.valueOf(id)});
                 try {
-                    db.execSQL("DELETE FROM fts WHERE docid=" + id);
+                    db.execSQL("DELETE FROM fts WHERE docid=?", new Object[]{id});
                 } catch (Throwable ignored) {
                 }
             }
@@ -245,9 +248,13 @@ public final class FileIndex extends SQLiteOpenHelper {
 
     private List<FileItem> searchLike(String query, int limit) {
         List<FileItem> out = new ArrayList<>();
-        String like = "%" + query.toLowerCase(Locale.ROOT) + "%";
+        String escaped = query.toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        String like = "%" + escaped + "%";
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT path,name,dir,size,mtime FROM t WHERE lname LIKE ? "
+                "SELECT path,name,dir,size,mtime FROM t WHERE lname LIKE ? ESCAPE '\\' "
                         + "ORDER BY dir DESC, name LIMIT " + limit, new String[]{like})) {
             while (c.moveToNext()) {
                 out.add(row(c));
@@ -322,7 +329,7 @@ public final class FileIndex extends SQLiteOpenHelper {
                 if (sb.length() > 0) {
                     sb.append(' ');
                 }
-                sb.append(ascii).append('*');
+                sb.append(ascii.toString().toLowerCase(Locale.ROOT)).append('*');
             }
             if (cjk.length() == 1) {
                 if (sb.length() > 0) {

@@ -204,7 +204,6 @@ app/src/main/java/com/zfile/app/
 │   ├── Indexer.java          rebuild / rescan, chunked walk
 │   ├── IndexService.java     foreground service with progress notification
 │   ├── IndexWatcher.java     bounded FileObserver set, debounced updates
-│   ├── IndexActivity.java    index page: state, age, refresh, rebuild, delete
 │   └── CommonExt.java        common-extension whitelist
 ├── install/ApkInstaller.java apk / apks / xapk install paths
 ├── media/Thumbs.java         image, video and APK-icon thumbnails

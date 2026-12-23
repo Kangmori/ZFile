@@ -166,6 +166,18 @@ public final class Native7z {
         }
     }
 
+    private static String logCmd(List<String> cmd) {
+        List<String> masked = new ArrayList<>(cmd.size());
+        for (String arg : cmd) {
+            if (arg.startsWith("-p") && arg.length() > 2) {
+                masked.add("-p***");
+            } else {
+                masked.add(arg);
+            }
+        }
+        return java.util.Arrays.toString(masked.toArray());
+    }
+
     public static List<ArchiveEngine.Entry> list(File archive, String password) throws Exception {
         File bin = binary();
         if (bin == null) {
@@ -178,18 +190,24 @@ public final class Native7z {
         cmd.add("-sccUTF-8");
         cmd.add("-w" + tmpDir().getAbsolutePath());
         cmd.add("-p" + (password == null ? "" : password));
+        cmd.add("--");
         cmd.add(archive.getAbsolutePath());
 
-        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
+        com.zfile.app.App.diag("7z: " + logCmd(cmd));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         List<ArchiveEngine.Entry> out = new ArrayList<>();
         String path = null;
         long size = 0;
         boolean dir = false;
         boolean inItems = false;
+        StringBuilder tail = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             String line;
             while ((line = r.readLine()) != null) {
+                tail.append(line).append('\n');
+                if (tail.length() > 4000) {
+                    tail.delete(0, tail.length() - 4000);
+                }
                 if (!inItems) {
                     if (line.startsWith("----------")) {
                         inItems = true;
@@ -218,7 +236,8 @@ public final class Native7z {
         }
         int code = p.waitFor();
         if (code != 0 && out.isEmpty()) {
-            throw new IllegalStateException("7zz list failed, code=" + code);
+            throw new IllegalStateException("7zz list failed, code=" + code + ": "
+                    + tailSnippet(tail));
         }
         return out;
     }
@@ -262,14 +281,16 @@ public final class Native7z {
         cmd.add("-w" + tmpDir().getAbsolutePath());
         cmd.add("-p" + (password == null ? "" : password));
         cmd.add("-o" + dest.getAbsolutePath());
+        cmd.add("--");
         cmd.add(archive.getAbsolutePath());
         if (only != null) {
             cmd.addAll(only);
         }
 
-        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
+        com.zfile.app.App.diag("7z: " + logCmd(cmd));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         int lastPct = -1;
+        int extracted = 0;
         String lastName = "";
         StringBuilder tail = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
@@ -278,6 +299,11 @@ public final class Native7z {
                 tail.append(line).append('\n');
                 if (tail.length() > 20000) {
                     tail.delete(0, tail.length() - 20000);
+                }
+                if (line.startsWith("- ")) {
+                    extracted++;
+                    lastName = line.substring(2).trim();
+                    continue;
                 }
                 int pct = parsePercent(line);
                 if (pct >= 0 && pct != lastPct) {
@@ -297,7 +323,7 @@ public final class Native7z {
         if (code != 0) {
             throw new IllegalStateException("7zz exit " + code + ": " + tailSnippet(tail));
         }
-        return countFiles(dest);
+        return extracted;
     }
 
 
@@ -348,11 +374,12 @@ public final class Native7z {
         cmd.add("-bb1");
         cmd.add("-sccUTF-8");
         cmd.add("-w" + tmpDir().getAbsolutePath());
+        cmd.add("--");
         cmd.add(out.getAbsolutePath());
         for (File f : src) {
             cmd.add(f.getAbsolutePath());
         }
-        com.zfile.app.App.diag("7z: " + java.util.Arrays.toString(cmd.toArray()));
+        com.zfile.app.App.diag("7z: " + logCmd(cmd));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         StringBuilder tail = new StringBuilder();
         int lastPct = -1;
@@ -407,21 +434,5 @@ public final class Native7z {
         } catch (Throwable t) {
             return -1;
         }
-    }
-
-    private static int countFiles(File dir) {
-        int n = 0;
-        File[] kids = dir.listFiles();
-        if (kids == null) {
-            return 0;
-        }
-        for (File k : kids) {
-            if (k.isDirectory()) {
-                n += countFiles(k);
-            } else {
-                n++;
-            }
-        }
-        return n;
     }
 }

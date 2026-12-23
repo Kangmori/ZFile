@@ -119,7 +119,7 @@ public final class ShizukuShell extends Shell {
         }
         IRemoteProcess rp = null;
         try {
-            rp = svc.newProcess(new String[]{"sh", "-c", command}, null, null);
+            rp = svc.newProcess(new String[]{"sh"}, null, null);
             if (rp == null) {
                 return new Result(-1, "newProcess returned null");
             }
@@ -127,17 +127,24 @@ public final class ShizukuShell extends Shell {
             InputStream stdout = new ParcelFileDescriptor.AutoCloseInputStream(rp.getInputStream());
             InputStream stderr = new ParcelFileDescriptor.AutoCloseInputStream(rp.getErrorStream());
 
-            stdin.write((command + "\nexit\n").getBytes(StandardCharsets.UTF_8));
-            stdin.flush();
-            stdin.close();
-
             final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
             Thread errPump = new Thread(() -> pump(stderr, errBuf), "zfile-shizuku-err");
             errPump.setDaemon(true);
             errPump.start();
 
-            ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
-            pump(stdout, outBuf);
+            final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+            Thread outPump = new Thread(() -> pump(stdout, outBuf), "zfile-shizuku-out");
+            outPump.setDaemon(true);
+            outPump.start();
+
+            stdin.write((command + "\nexit\n").getBytes(StandardCharsets.UTF_8));
+            stdin.flush();
+            stdin.close();
+
+            try {
+                outPump.join(30000);
+            } catch (InterruptedException ignored) {
+            }
             try {
                 errPump.join(2000);
             } catch (InterruptedException ignored) {

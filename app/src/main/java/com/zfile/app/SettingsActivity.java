@@ -56,16 +56,20 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void askReset() {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.reset_defaults)
                 .setMessage(R.string.reset_confirm)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.reset_defaults, (d, w) -> {
                     Prefs.resetAll();
-                    recreate();
+                    if (App.get() != null) {
+                        App.get().applyTheme();
+                    }
+                    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                            androidx.core.os.LocaleListCompat.getEmptyLocaleList());
                     android.widget.Toast.makeText(this, R.string.reset_done,
                             android.widget.Toast.LENGTH_SHORT).show();
-                    build();
+                    recreate();
                 })
                 .show();
     }
@@ -171,7 +175,8 @@ public class SettingsActivity extends AppCompatActivity {
             return getString(R.string.index_running);
         }
         return n == 0 ? getString(R.string.index_not_built)
-                : getString(R.string.index_size, n + " 条",
+                : getString(R.string.index_size,
+                getString(R.string.items_count, (int) Math.min(n, Integer.MAX_VALUE)),
                 android.text.format.Formatter.formatShortFileSize(this,
                         com.zfile.app.index.FileIndex.cachedBytes()));
     }

@@ -103,8 +103,9 @@ public final class IndexWatcher {
     }
 
     private static void enqueue(String path) {
-        if (Indexer.isRunning()) {
-            return;           // the running build is a better source of truth
+        if (!com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_INDEX_ENABLED, true)
+                || Indexer.isRunning()) {
+            return;           // switched off, or the running build is a better source of truth
         }
         synchronized (PENDING) {
             if (PENDING.size() >= MAX_BURST) {
@@ -163,6 +164,11 @@ public final class IndexWatcher {
             }
         }
         WATCHERS.clear();
+        MAIN.removeCallbacks(FLUSH);
+        synchronized (PENDING) {
+            PENDING.clear();
+        }
+        overflowed = false;
         started = false;
     }
 }

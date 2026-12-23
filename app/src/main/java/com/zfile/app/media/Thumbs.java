@@ -32,6 +32,7 @@ public final class Thumbs {
     }
 
     private static final AtomicInteger SEQ = new AtomicInteger();
+    private static final AtomicInteger DISK_WRITES = new AtomicInteger();
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "zfile-thumb-" + SEQ.incrementAndGet());
         t.setDaemon(true);
@@ -104,7 +105,7 @@ public final class Thumbs {
                 if (bmp == null) {
                     bmp = decode(path, px);
                     if (bmp != null) {
-                        toDisk(path, bmp);
+                        toDisk(path, px, bmp);
                     }
                 }
             } catch (Throwable t) {
@@ -167,14 +168,20 @@ public final class Thumbs {
         }
     }
 
-    private static void toDisk(String path, Bitmap bmp) {
-        File f = diskFile(path, 0) == null ? null : diskFile(path, bmp.getWidth());
+    private static void toDisk(String path, int px, Bitmap bmp) {
+        File f = diskFile(path, px);
         if (f == null) {
             return;
         }
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
-            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out);
-            trimDisk();
+            if (bmp.hasAlpha()) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            } else {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out);
+            }
+            if ((DISK_WRITES.incrementAndGet() & 31) == 0) {
+                trimDisk();
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -354,12 +361,14 @@ public final class Thumbs {
 
     public static void clear() {
         CACHE.evictAll();
-        File[] files = diskDir().listFiles();
-        if (files != null) {
-            for (File f : files) {
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
+        POOL.execute(() -> {
+            File[] files = diskDir().listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
             }
-        }
+        });
     }
 }

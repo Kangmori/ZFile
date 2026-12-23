@@ -52,7 +52,7 @@ public final class ApkInstaller {
     /** Shows the install chooser. */
     public static void open(Activity a, String path, String name) {
         boolean bundle = isBundle(name);
-        boolean privileged = Privilege.isAvailable();
+        boolean privileged = Privilege.shell() != null;
 
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
@@ -87,9 +87,27 @@ public final class ApkInstaller {
     // -------------------------------------------------------------- platform
 
     private static void systemInstaller(Activity a, String path) {
+        File direct = new File(path);
+        if (direct.isFile() && direct.canRead()) {
+            launchSystemInstaller(a, direct);
+            return;
+        }
+        Privilege.pool().execute(() -> {
+            File ready = com.zfile.app.open.OpenHelper.materialize(a, path);
+            a.runOnUiThread(() -> {
+                if (ready == null) {
+                    Toast.makeText(a, a.getString(R.string.toast_failed, direct.getName()),
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                launchSystemInstaller(a, ready);
+            });
+        });
+    }
+
+    private static void launchSystemInstaller(Activity a, File file) {
         try {
-            Uri uri = FileProvider.getUriForFile(a, a.getPackageName() + ".fileprovider",
-                    new File(path));
+            Uri uri = FileProvider.getUriForFile(a, a.getPackageName() + ".fileprovider", file);
             Intent i = new Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -146,7 +164,9 @@ public final class ApkInstaller {
         }
         command = "rm -rf " + TMP_DIR + " && mkdir -p " + TMP_DIR
                 + " && unzip -o -q " + Shell.quote(path) + " '*.apk' -d " + TMP_DIR
-                + " && pm install-multiple " + flags + " " + TMP_DIR + "/*.apk"
+                + " && apks=$(find " + TMP_DIR + " -name '*.apk')"
+                + " && [ -n \"$apks\" ]"
+                + " && pm install-multiple " + flags + " $apks"
                 + "; rm -rf " + TMP_DIR;
         r = Privilege.run(command);
         check(r, "install-multiple");

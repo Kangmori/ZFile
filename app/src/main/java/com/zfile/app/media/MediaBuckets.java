@@ -1,7 +1,10 @@
 package com.zfile.app.media;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
+import android.os.Build;
+import android.os.Bundle;
 import android.provider.MediaStore;
 
 import com.zfile.app.App;
@@ -55,9 +58,10 @@ public final class MediaBuckets {
             return 0;
         }
         try (Cursor c = ctx.getContentResolver().query(uri,
-                new String[]{"COUNT(*)"}, selectionFor(kind), argsFor(kind), null)) {
-            if (c != null && c.moveToFirst()) {
-                return c.getInt(0);
+                new String[]{MediaStore.MediaColumns._ID},
+                selectionFor(kind), argsFor(kind), null)) {
+            if (c != null) {
+                return c.getCount();
             }
         } catch (Throwable t) {
             App.diag("bucket count failed: " + t);
@@ -72,20 +76,44 @@ public final class MediaBuckets {
             return new ArrayList<>();
         }
         List<FileItem> out = new ArrayList<>();
-        String order = orderFor(kind) + " LIMIT " + limit + " OFFSET " + Math.max(0, offset);
-        try (Cursor c = ctx.getContentResolver().query(uri,
-                columnsFor(kind), selectionFor(kind), argsFor(kind), order)) {
+        String sel = selectionFor(kind);
+        String[] selArgs = argsFor(kind);
+        try {
+            Cursor c;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Bundle args = new Bundle();
+                if (sel != null) {
+                    args.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, sel);
+                }
+                if (selArgs != null) {
+                    args.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selArgs);
+                }
+                args.putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                        new String[]{MediaStore.MediaColumns.DATE_MODIFIED});
+                args.putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                        ContentResolver.QUERY_SORT_DIRECTION_DESCENDING);
+                args.putInt(ContentResolver.QUERY_ARG_LIMIT, limit);
+                args.putInt(ContentResolver.QUERY_ARG_OFFSET, Math.max(0, offset));
+                c = ctx.getContentResolver().query(uri, columnsFor(kind), args, null);
+            } else {
+                String order = orderFor(kind) + " LIMIT " + limit + " OFFSET " + Math.max(0, offset);
+                c = ctx.getContentResolver().query(uri, columnsFor(kind), sel, selArgs, order);
+            }
             if (c == null) {
                 return out;
             }
-            while (c.moveToNext()) {
-                String name = c.getString(0);
-                String path = c.getString(1);
-                if (name == null || path == null || path.isEmpty()) {
-                    continue;
+            try {
+                while (c.moveToNext()) {
+                    String name = c.getString(0);
+                    String path = c.getString(1);
+                    if (name == null || path == null || path.isEmpty()) {
+                        continue;
+                    }
+                    out.add(new FileItem(path, name, false, c.getLong(2),
+                            c.getLong(3) * 1000L, false));
                 }
-                out.add(new FileItem(path, name, false, c.getLong(2),
-                        c.getLong(3) * 1000L, false));
+            } finally {
+                c.close();
             }
         } catch (Throwable t) {
             App.diag("bucket page failed: " + t);

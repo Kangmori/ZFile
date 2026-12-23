@@ -44,6 +44,7 @@ public class ArchiveActivity extends AppCompatActivity {
     public static final String EXTRA_PATH = "path";
 
     private File archive;
+    private String archivePassword;
     private final List<ArchiveEngine.Entry> entries = new ArrayList<>();
     private final Set<String> selected = new HashSet<>();
     private EntryAdapter adapter;
@@ -56,7 +57,12 @@ public class ArchiveActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_archive);
 
-        archive = new File(getIntent().getStringExtra(EXTRA_PATH));
+        String path = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PATH);
+        if (path == null || path.isEmpty()) {
+            finish();
+            return;
+        }
+        archive = new File(path);
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         toolbar.setTitle(archive.getName());
         toolbar.setNavigationIcon(R.drawable.ic_up);
@@ -101,7 +107,9 @@ public class ArchiveActivity extends AppCompatActivity {
                 return;
             }
             final List<ArchiveEngine.Entry> flist = list;
+            final String workingPw = password;
             runOnUiThread(() -> {
+                archivePassword = workingPw;
                 entries.clear();
                 entries.addAll(flist);
                 selected.clear();
@@ -166,12 +174,16 @@ public class ArchiveActivity extends AppCompatActivity {
 
     private void askOverwrite(File dest, Set<String> only) {
         currentOnly = only;
+        if (!Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true)) {
+            doExtract(dest, ArchiveEngine.Overwrite.OVERWRITE, archivePassword);
+            return;
+        }
         String[] opts = {getString(R.string.overwrite_skip), getString(R.string.overwrite_yes)};
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.overwrite_title)
                 .setItems(opts, (d, w) -> doExtract(dest,
                         (w == 1) ? ArchiveEngine.Overwrite.OVERWRITE : ArchiveEngine.Overwrite.SKIP,
-                        null))
+                        archivePassword))
                 .show();
     }
 
@@ -205,15 +217,24 @@ public class ArchiveActivity extends AppCompatActivity {
         } else {
             selected.add(e.name);
         }
-        adapter.notifyDataSetChanged();
+        int idx = entries.indexOf(e);
+        if (idx >= 0) {
+            adapter.notifyItemChanged(idx);
+        } else {
+            adapter.notifyDataSetChanged();
+        }
         subtitle.setText(selected.isEmpty()
                 ? getString(R.string.archive_entries, entries.size(),
-                Formatter.formatShortFileSize(this, archive.length()))
+                Formatter.formatShortFileSize(this, ArchiveEngine.totalVolumeSize(archive)))
                 : getString(R.string.status_selected, selected.size()));
     }
 
     /** Open one entry: unpack it to the app cache, then view it or dive into it. */
     private void openEntry(ArchiveEngine.Entry e) {
+        openEntry(e, archivePassword);
+    }
+
+    private void openEntry(ArchiveEngine.Entry e, String password) {
         if (e.dir) {
             return;
         }
@@ -222,9 +243,11 @@ public class ArchiveActivity extends AppCompatActivity {
         progress.setProgressCompat(0, false);
         subtitle.setText(getString(R.string.opening_entry, e.name));
         final ArchiveEngine.Entry entry = e;
+        final String usedPw = password;
         Privilege.pool().execute(() -> {
             File out = null;
             String error = null;
+            boolean maybePw = false;
             try {
                 com.zfile.app.open.OpenHelper.prune(this);
                 File cache = com.zfile.app.open.OpenHelper.exportDir(this);
@@ -233,7 +256,7 @@ public class ArchiveActivity extends AppCompatActivity {
                 Set<String> only = new HashSet<>();
                 only.add(entry.name);
                 ArchiveEngine.extract(archive, cache, ArchiveEngine.Overwrite.OVERWRITE,
-                        null, only, (pct, name) ->
+                        usedPw, only, (pct, name) ->
                                 runOnUiThread(() -> progress.setProgressCompat(pct, true)));
                 out = new File(cache, entry.name);
                 if (!out.exists()) {
@@ -242,9 +265,12 @@ public class ArchiveActivity extends AppCompatActivity {
             } catch (Throwable t) {
                 App.diag("open entry failed: " + t);
                 error = String.valueOf(t.getMessage());
+                String low = error.toLowerCase(java.util.Locale.ROOT);
+                maybePw = low.contains("password") || low.contains("encrypted");
             }
             final File fout = out;
             final String ferr = error;
+            final boolean fMaybePw = maybePw;
             runOnUiThread(() -> {
                 progress.setVisibility(View.GONE);
                 progress.setIndeterminate(false);
@@ -252,9 +278,14 @@ public class ArchiveActivity extends AppCompatActivity {
                         Formatter.formatShortFileSize(this,
                                 ArchiveEngine.totalVolumeSize(archive))));
                 if (fout == null) {
-                    Toast.makeText(this, ferr, Toast.LENGTH_LONG).show();
+                    if (fMaybePw) {
+                        askPassword(usedPw, pw -> openEntry(entry, pw));
+                    } else {
+                        Toast.makeText(this, ferr, Toast.LENGTH_LONG).show();
+                    }
                     return;
                 }
+                archivePassword = usedPw;
                 if (ArchiveEngine.isArchive(fout.getName())) {
                     Intent nested = new Intent(this, ArchiveActivity.class);
                     nested.putExtra(EXTRA_PATH, fout.getAbsolutePath());
@@ -265,22 +296,6 @@ public class ArchiveActivity extends AppCompatActivity {
                         fout.getName());
             });
         });
-    }
-
-    private static void deleteTree(File f) {
-        if (f == null) {
-            return;
-        }
-        if (f.isDirectory()) {
-            File[] kids = f.listFiles();
-            if (kids != null) {
-                for (File k : kids) {
-                    deleteTree(k);
-                }
-            }
-        }
-        //noinspection ResultOfMethodCallIgnored
-        f.delete();
     }
 
     final class EntryAdapter extends RecyclerView.Adapter<EntryVH> {

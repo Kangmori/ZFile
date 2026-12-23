@@ -123,6 +123,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     public void submit(List<FileItem> list) {
         final List<FileItem> old = new ArrayList<>(items);
         final List<FileItem> next = new ArrayList<>(list);
+        final Set<String> prevSel = new HashSet<>(selected);
         selected.clear();
         items.clear();
         items.addAll(next);
@@ -149,6 +150,9 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
             @Override
             public boolean areContentsTheSame(int o, int n) {
                 FileItem a = old.get(o);
+                if (prevSel.contains(a.path)) {
+                    return false;
+                }
                 FileItem b = next.get(n);
                 return a.size == b.size && a.modified == b.modified && a.dir == b.dir
                         && a.name.equals(b.name) && a.iconRes == b.iconRes;
@@ -156,8 +160,16 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         }, false).dispatchUpdatesTo(this);
     }
 
+    /** Clears cached folder child counts. */
+    public void clearCounts() {
+        counts.clear();
+    }
+
     /** Number of children of a directory, once known. */
     public void setCount(String path, int count) {
+        if (counts.size() > 1000) {
+            counts.clear();
+        }
         Integer old = counts.put(path, count);
         if (old == null || old != count) {
             for (int i = 0; i < items.size(); i++) {
@@ -194,6 +206,12 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     public void toggle(String path) {
         if (!selected.remove(path)) {
             selected.add(path);
+        }
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).path.equals(path)) {
+                notifyItemChanged(i);
+                return;
+            }
         }
         notifyDataSetChanged();
     }
@@ -248,10 +266,9 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     @Override
     public void onBindViewHolder(@NonNull VH h, int position) {
         FileItem item = items.get(position);
-        h.name.setText(item.name);
-        applyHighlight(h);
+        applyHighlight(h, item.name);
         h.name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,
-                16 * fontScale);
+                (viewMode == 2 ? 12 : 15) * fontScale);
         h.itemView.setTag(R.id.tag_path, item.path);
         h.icon.setImageDrawable(null);
         h.icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
@@ -352,7 +369,7 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
         h.itemView.setOnClickListener(v -> listener.onClick(item));
         // in the grid the icon is most of the cell, so it opens instead of selecting
         h.iconBox.setOnClickListener(v -> {
-            if (getItemViewType(h.getAbsoluteAdapterPosition()) == TYPE_GRID) {
+            if (viewMode == 2) {
                 listener.onClick(item);
             } else {
                 listener.onIconClick(item);
@@ -397,27 +414,27 @@ public final class FileAdapter extends RecyclerView.Adapter<FileAdapter.VH> {
     }
 
     /** Paints the search term inside the row name so hits are obvious at a glance. */
-    private void applyHighlight(VH h) {
-        CharSequence text = h.name.getText();
-        if (highlight == null || text == null || text.length() == 0) {
-            h.name.setText(text);
+    private void applyHighlight(VH h, String body) {
+        if (highlight == null || body == null || body.isEmpty()) {
+            h.name.setText(body);
             return;
         }
-        String body = text.toString();
         String needle = highlight.toLowerCase(Locale.ROOT);
         String lower = body.toLowerCase(Locale.ROOT);
-        android.text.SpannableString span = new android.text.SpannableString(body);
         int at = lower.indexOf(needle);
-        boolean any = false;
+        if (at < 0) {
+            h.name.setText(body);
+            return;
+        }
+        android.text.SpannableString span = new android.text.SpannableString(body);
         while (at >= 0) {
             span.setSpan(new android.text.style.BackgroundColorSpan(0x6643A047), at,
                     at + needle.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at,
                     at + needle.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            any = true;
             at = lower.indexOf(needle, at + needle.length());
         }
-        h.name.setText(any ? span : body);
+        h.name.setText(span);
     }
 
     private static int folderIconRes() {

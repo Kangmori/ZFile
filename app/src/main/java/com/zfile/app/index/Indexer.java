@@ -191,8 +191,8 @@ public final class Indexer {
                 long secs = (System.currentTimeMillis() - startedAt) / 1000L;
                 App.diag("index: done dirs=" + tally[0] + " files=" + tally[1]
                         + " cancelled=" + cancelled + " secs=" + secs
-                        + " rows=" + index().count()
-                        + " db=" + index().sizeBytes() / 1024 + "KB");
+                        + " rows=" + rows
+                        + " db=" + bytes / 1024 + "KB");
                 final int d = tally[0];
                 final int f = tally[1];
                 final boolean c = cancelled;
@@ -348,10 +348,10 @@ public final class Indexer {
                 }
             }
             db.setTransactionSuccessful();
-            return false;
+            return true;
         } catch (Throwable t) {
             App.diag("index shell failed: " + t);
-            return true;
+            return false;
         } finally {
             try {
                 if (db.inTransaction()) {
@@ -515,11 +515,16 @@ public final class Indexer {
             App.diag("delete index: " + t);
         }
         Prefs.putInt(Prefs.KEY_INDEX_AT, 0);
+        Prefs.putInt(Prefs.KEY_INDEX_ROWS, 0);
+        Prefs.putInt(Prefs.KEY_INDEX_KB, 0);
+        FileIndex.setCached(0, 0);
+        lastDirs = 0;
+        lastFiles = 0;
     }
 
     /** Keep a single path in sync after an in-app file operation. */
     public static void updatePath(String path) {
-        if (path == null) {
+        if (path == null || !Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
             return;
         }
         try {
@@ -535,7 +540,7 @@ public final class Indexer {
     }
 
     public static void forgetTree(String path) {
-        if (path == null) {
+        if (path == null || !Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
             return;
         }
         try {

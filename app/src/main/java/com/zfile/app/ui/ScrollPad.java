@@ -40,8 +40,10 @@ public class ScrollPad extends View {
         super(context, attrs);
         float d = getResources().getDisplayMetrics().density;
         inset = d * 3;
-        track.setColor(0x2233B5A5);
-        thumb.setColor(0x99BFE8E2);
+        int primary = com.google.android.material.color.MaterialColors.getColor(
+                context, com.google.android.material.R.attr.colorPrimary, 0xFF33B5A5);
+        track.setColor((primary & 0x00FFFFFF) | 0x22000000);
+        thumb.setColor((primary & 0x00FFFFFF) | 0x88000000);
         setClickable(true);
     }
 
