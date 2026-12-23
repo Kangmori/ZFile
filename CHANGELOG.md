@@ -2,6 +2,40 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.9
+
+- Index & FTS4: switched the FTS4 table to support proper deletion on rescan/remove/clear
+  (schema v4, resetting stale metadata on upgrade), fixed the inverted shell-indexing
+  return value that triggered a redundant Java walk, reset cached counts on delete,
+  isolated `IndexWatcher` to the main process, escaped `LIKE` wildcards, lowercased FTS
+  ASCII tokens, and respected the index switch everywhere.
+- Filesystem, shell & exports: prevented `createFile` from truncating existing files
+  under a privileged shell, blocked self/descendant copy and move recursion, fixed root
+  double-slash paths and filename whitespace trimming in shell listings, switched
+  Shizuku shell execution to `sh` with concurrent stdout/stderr pumps, isolated exported
+  cache files by path hash with recursive pruning and sanitized incoming filenames, and
+  moved restricted file materialization off the UI thread.
+- Archives: masked passwords in diagnostic logs (`-p***`), added `--` before archive
+  paths, counted extracted entries directly from 7-Zip output, skipped double
+  decompression for streaming formats, preserved unlocked passwords across preview and
+  extraction, short-circuited password errors without falling back, fixed directory
+  selective extraction and `zip4j` resource closing, and handled incoming `ACTION_VIEW`
+  zip intents.
+- Editor: fixed automatic encoding detection (UTF-8 / GBK), stopped live find from
+  stealing focus, restored horizontal scrolling and fling when word wrap is off, aligned
+  line numbers with editor top padding, replaced multi-pass highlighting with a
+  single-pass theme-aware highlighter, supported saving back to `content://` URIs and
+  temp-file privileged writes, enforced the max file size on external intents, and
+  cleaned up callbacks on destroy.
+- Browser, buckets, search & settings: fixed MediaStore bucket pagination and counting
+  on Android 11+, fixed bucket Back navigation, resume preservation, cold-start deep
+  links, and sort/refresh actions, added sort-by-type in regular folders, fixed
+  thumbnail disk cache keys and async clearing, fixed `DiffUtil` selection clearing and
+  grid font sizing, stopped background status-bar ticks and Settings index-refresh timer
+  leaks, fixed light-theme search chip contrast, opened archives from search directly in
+  the archive viewer, removed duplicate archive settings from File handling, and
+  localized index row counts.
+
 ## 0.20.8
 
 - The index switch is respected everywhere. With it off, launching the app no longer rebuilds
