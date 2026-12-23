@@ -2,6 +2,11 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.20.8
+
+- The index switch is respected everywhere. With it off, launching the app no longer rebuilds
+  the index, the index actions in settings point back at the switch, and a search with no
+  index scans the current folder instead of starting a build.
 ## 0.20.7
 
 - Scrolling works in editing mode too: vertical drags are handled by the editor itself

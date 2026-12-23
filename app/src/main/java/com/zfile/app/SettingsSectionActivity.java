@@ -793,6 +793,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private void buildIndex() {
+        if (!Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
+            toast(getString(R.string.index_disabled_hint));
+            return;
+        }
         if (com.zfile.app.index.Indexer.isRunning()) {
             toast(getString(R.string.index_busy));
             return;
@@ -803,6 +807,10 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private void rescanIndex() {
+        if (!Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
+            toast(getString(R.string.index_disabled_hint));
+            return;
+        }
         if (com.zfile.app.index.Indexer.isRunning()) {
             toast(getString(R.string.index_busy));
             return;

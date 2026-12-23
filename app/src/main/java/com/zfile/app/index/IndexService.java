@@ -46,6 +46,9 @@ public class IndexService extends Service {
     }
 
     public static void startIfEmpty(Context ctx) {
+        if (!com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_INDEX_ENABLED, true)) {
+            return;                       // the user switched the index off
+        }
         if (Indexer.isRunning() || com.zfile.app.Prefs.getInt(
                 com.zfile.app.Prefs.KEY_INDEX_AT, 0) > 0) {
             return;
@@ -57,6 +60,11 @@ public class IndexService extends Service {
     }
 
     private static void start(Context ctx, String action) {
+        if (!ACTION_CANCEL.equals(action)
+                && !com.zfile.app.Prefs.getBool(com.zfile.app.Prefs.KEY_INDEX_ENABLED, true)) {
+            App.diag("index: start refused, switch is off");
+            return;
+        }
         if (Indexer.isRunning()) {
             // one build at a time: a second request would only fight for the database
             android.widget.Toast.makeText(ctx, R.string.index_busy,

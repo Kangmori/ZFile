@@ -309,4 +309,5 @@
     <string name="dict_auto">Automatic</string>
     <string name="threads_auto">All cores</string>
     <string name="editor_cursor_pos">Caret Ln %1$d Col %2$d</string>
+    <string name="index_disabled_hint">The index is switched off; turn it on first</string>
 </resources>

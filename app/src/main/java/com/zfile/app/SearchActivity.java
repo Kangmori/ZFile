@@ -297,6 +297,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         }
         final long total = Indexer.rows();
         if (total == 0 || Indexer.indexedAt() == 0) {
+            if (!Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true)) {
+                // the index is switched off: scan the current folder instead of building one
+                searchTree(query, mine);
+                return;
+            }
             progress.setVisibility(View.GONE);
             status.setText(R.string.index_incomplete);
             if (!Indexer.isRunning()) {

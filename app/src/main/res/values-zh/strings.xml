@@ -309,4 +309,5 @@
     <string name="dict_auto">自动</string>
     <string name="threads_auto">全部核心</string>
     <string name="editor_cursor_pos">光标 第 %1$d 行 第 %2$d 列</string>
+    <string name="index_disabled_hint">索引已关闭，请先打开索引开关</string>
 </resources>
