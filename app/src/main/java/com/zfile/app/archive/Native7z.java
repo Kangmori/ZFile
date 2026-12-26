@@ -328,6 +328,61 @@ public final class Native7z {
 
 
     /**
+     * Test archive integrity via {@code 7z t}. Throws on error or wrong password.
+     */
+    public static String test(File archive, String password, ArchiveEngine.Progress cb)
+            throws Exception {
+        File bin = binary();
+        if (bin == null) {
+            throw new IllegalStateException("native 7-Zip unavailable");
+        }
+        List<String> cmd = new ArrayList<>();
+        cmd.add(bin.getAbsolutePath());
+        cmd.add("t");
+        cmd.add("-y");
+        cmd.add("-bsp1");
+        cmd.add("-bso1");
+        cmd.add("-sccUTF-8");
+        cmd.add("-w" + tmpDir().getAbsolutePath());
+        cmd.add("-p" + (password == null ? "" : password));
+        cmd.add("--");
+        cmd.add(archive.getAbsolutePath());
+
+        com.zfile.app.App.diag("7z: " + logCmd(cmd));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        int lastPct = -1;
+        StringBuilder tail = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                tail.append(line).append('\n');
+                if (tail.length() > 20000) {
+                    tail.delete(0, tail.length() - 20000);
+                }
+                int pct = parsePercent(line);
+                if (pct >= 0 && pct != lastPct) {
+                    lastPct = pct;
+                    if (cb != null) {
+                        cb.onProgress(pct, archive.getName());
+                    }
+                }
+            }
+        }
+        int code = p.waitFor();
+        if (cb != null) {
+            cb.onProgress(100, "");
+        }
+        if (code != 0) {
+            throw new IllegalStateException("7zz test exit " + code + ": " + tailSnippet(tail));
+        }
+        String text = tail.toString();
+        if (text.contains("Everything is Ok")) {
+            return "Everything is Ok";
+        }
+        return tailSnippet(tail);
+    }
+
+    /**
      * Create an archive with the native engine.
      *
      * @param format one of 7z, zip, tar, gz, bz2, xz

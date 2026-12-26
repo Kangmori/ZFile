@@ -4,28 +4,37 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.StatFs;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.text.format.Formatter;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -40,87 +49,165 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.zfile.app.archive.ArchiveEngine;
 import com.zfile.app.archive.Native7z;
+import com.zfile.app.browser.BrowserState;
+import com.zfile.app.browser.ClipboardStore;
 import com.zfile.app.fs.Fs;
+import com.zfile.app.index.IndexService;
+import com.zfile.app.index.Indexer;
+import com.zfile.app.install.ApkInstaller;
+import com.zfile.app.media.MediaBuckets;
+import com.zfile.app.open.OpenHelper;
 import com.zfile.app.shell.Privilege;
-import com.zfile.app.shell.ShizukuBinderState;
-import com.zfile.app.shell.ShizukuShell;
 import com.zfile.app.shell.Shell;
+import com.zfile.app.shell.ShizukuBinderState;
+import com.zfile.app.ui.PullRefreshLayout;
+import com.zfile.app.ui.UiStyle;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity implements FileAdapter.Listener {
 
     private static final int REQ_NOTIF = 4202;
     private static final String ROOTS_MARKER = "/storage-root-marker";
-
-    private static final List<String> clip = new ArrayList<>();
-    /** Rows fetched per bucket request while scrolling. */
     private static final int BUCKET_PAGE = 300;
-    private static boolean clipCut = false;
-    private static int clipFiles = 0;
-    private static int clipDirs = 0;
-    /** True while the home page is showing, which is always a grid. */
-    private boolean applyingHome;
-    /** Path to select once its folder finishes loading. */
-    private String pendingReveal;
-    /** Monotonic counter to discard stale async directory/bucket loads. */
-    private int loadSeq;
 
-    /** Non-null while a media bucket is open; the page then behaves like a folder. */
-    private String bucketKind;
+    private static final ClipboardStore CLIP = new ClipboardStore();
+    private final BrowserState state = new BrowserState();
+
     private final List<FileItem> bucketItems = new ArrayList<>();
     private int bucketTotal;
     private long bucketBytes;
     private boolean bucketLoading;
 
     private MaterialToolbar toolbar;
+    private View titlePill;
+    private View titleDrop;
+    private TextView titleText;
     private LinearLayout crumb;
     private HorizontalScrollView crumbScroll;
     private LinearLayout selectionBar;
     private LinearLayout bottomArea;
+    private View statusBar;
+    private TextView statusBarText;
+    private TextView statusBarAction1;
+    private TextView statusBarAction2;
     private TextView status;
+    private TextView diskText;
     private TextView emptyView;
     private RecyclerView list;
     private FloatingActionButton fab;
     private LinearProgressIndicator progress;
-    private com.zfile.app.ui.PullRefreshLayout pull;
+    private PullRefreshLayout pull;
 
     private FileAdapter adapter;
-    private File currentDir;
     private boolean selecting;
+    private boolean busy;
+    private String busyLabel;
+
+    private final Handler indexHandler = new Handler(Looper.getMainLooper());
+    private final Runnable indexTick = new Runnable() {
+        @Override
+        public void run() {
+            updateStatusBar();
+            indexHandler.postDelayed(this, 500);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
+        App.applySystemBarAppearance(this);
 
+        bindViews();
+        styleChrome();
+        setupList();
+        setupActions();
+        applyInsets();
+
+        Privilege.pool().execute(Native7z::available);
+
+        if (getIntent() != null && getIntent().getBooleanExtra("rebuild_index", false)) {
+            Indexer.deleteIndex();
+            IndexService.startRebuild(this);
+        } else {
+            IndexService.startIfEmpty(this);
+        }
+        indexHandler.post(indexTick);
+        Privilege.pool().execute(() -> {
+            OpenHelper.prune(this);
+            Indexer.maybeAutoRefresh();
+        });
+
+        askNotificationPermission();
+        if (!App.hasAllFilesAccess(this)) {
+            promptAllFiles();
+        }
+
+        handleIncomingIntent(getIntent());
+        openInitialDestination(getIntent());
+    }
+
+    private void bindViews() {
         toolbar = findViewById(R.id.toolbar);
+        titlePill = findViewById(R.id.titlePill);
+        titleDrop = findViewById(R.id.titleDrop);
+        titleText = findViewById(R.id.titleText);
         crumb = findViewById(R.id.crumb);
         crumbScroll = findViewById(R.id.crumbScroll);
         selectionBar = findViewById(R.id.selectionBar);
         bottomArea = findViewById(R.id.bottomArea);
+        statusBar = findViewById(R.id.statusBar);
+        statusBarText = findViewById(R.id.statusBarText);
+        statusBarAction1 = findViewById(R.id.statusBarAction1);
+        statusBarAction2 = findViewById(R.id.statusBarAction2);
         status = findViewById(R.id.status);
+        diskText = findViewById(R.id.diskText);
         emptyView = findViewById(R.id.empty);
         list = findViewById(R.id.list);
         fab = findViewById(R.id.fab);
         progress = findViewById(R.id.statusBarProgress);
+        pull = findViewById(R.id.pull);
+    }
 
+    private void styleChrome() {
         toolbar.inflateMenu(R.menu.main);
         toolbar.setOnMenuItemClickListener(this::onMenu);
         toolbar.setNavigationOnClickListener(v -> navigateUp());
+        titlePill.setBackground(UiStyle.ripple(this, UiStyle.surfaceContainerHigh(this), 19));
+        titlePill.setOnClickListener(v -> showLocations());
 
+        statusBar.setBackground(UiStyle.roundRect(
+                UiStyle.secondaryContainer(this), UiStyle.dp(this, 16)));
+        statusBarAction1.setBackground(UiStyle.ripple(this, UiStyle.primaryContainer(this), 12));
+        statusBarAction2.setBackground(UiStyle.ripple(this, 0x00000000, 12));
+
+        selectionBar.setBackground(UiStyle.topRoundRect(
+                UiStyle.surfaceContainerHigh(this), UiStyle.dp(this, 24)));
+        diskText.setBackground(UiStyle.roundRect(
+                UiStyle.surfaceContainerHigh(this), UiStyle.dp(this, 10)));
+        View btnHome = findViewById(R.id.btnHome);
+        btnHome.setBackground(UiStyle.ripple(this, UiStyle.secondaryContainer(this), 18));
+
+        View pullHint = findViewById(R.id.pullHint);
+        if (pullHint != null) {
+            pullHint.setBackground(UiStyle.roundRect(
+                    UiStyle.secondaryContainer(this), UiStyle.dp(this, 14)));
+        }
+    }
+
+    private void setupList() {
         adapter = new FileAdapter(this);
-        adapter.setViewMode(Prefs.getInt(Prefs.KEY_VIEW_MODE,
-                Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0));
+        adapter.setViewMode(savedViewMode());
         adapter.setFontScale(Prefs.getInt(Prefs.KEY_FONT_SCALE, 1));
         adapter.setItemSize(Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1));
         applyLayoutManager();
         list.setAdapter(adapter);
-        // big folders: no change animations, a deeper view cache and a fixed size list
         list.setItemAnimator(null);
         list.setHasFixedSize(true);
         list.setItemViewCacheSize(24);
@@ -134,7 +221,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 }
             }
         });
+    }
 
+    private void setupActions() {
         findViewById(R.id.actCopy).setOnClickListener(v -> copySelection(false));
         findViewById(R.id.actCut).setOnClickListener(v -> copySelection(true));
         findViewById(R.id.actDelete).setOnClickListener(v -> {
@@ -156,10 +245,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         fab.setOnClickListener(v -> showFabMenu());
         fab.setOnLongClickListener(v -> {
-            if (clip.isEmpty()) {
+            if (CLIP.isEmpty()) {
                 return false;
             }
-            final List<String> snapshot = new ArrayList<>(clip);
+            final List<String> snapshot = new ArrayList<>(CLIP.paths());
             final int threshold = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
             Privilege.pool().execute(() -> {
                 long bytes = 0;
@@ -177,8 +266,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                         new MaterialAlertDialogBuilder(this)
                                 .setTitle(R.string.compress_here)
                                 .setMessage(getString(R.string.zip_confirm,
-                                        android.text.format.Formatter.formatShortFileSize(this,
-                                                fbytes)))
+                                        Formatter.formatShortFileSize(this, fbytes)))
                                 .setNegativeButton(R.string.cancel, null)
                                 .setPositiveButton(R.string.ok, (d, w) -> compressClipHere())
                                 .show();
@@ -190,73 +278,38 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return true;
         });
 
-        pull = findViewById(R.id.pull);
         if (pull != null) {
             pull.setPullEnabled(Prefs.getBool(Prefs.KEY_PULL_REFRESH, true));
             pull.setIndexHoldEnabled(Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true));
-            pull.setListener(new com.zfile.app.ui.PullRefreshLayout.Listener() {
+            pull.setListener(new PullRefreshLayout.Listener() {
                 @Override
                 public void onRefresh() {
-                    if (bucketKind != null) {
-                        loadBucket(bucketKind);
-                    } else if (currentDir != null) {
-                        load(currentDir);
-                    }
+                    refreshCurrent();
                 }
 
                 @Override
                 public void onHoldRefresh() {
-                    com.zfile.app.index.IndexService.startRescan(MainActivity.this);
+                    IndexService.startRescan(MainActivity.this);
                     toast(getString(R.string.pull_holding));
                 }
             });
         }
-        // warm up the native 7-Zip backend (extract + chmod + version probe)
-        Privilege.pool().execute(Native7z::available);
-        App.applySystemBarAppearance(this);
+    }
 
-        // the title is the way into favourites and common places
-        attachTitleClick();
-        if (getIntent() != null && getIntent().getBooleanExtra("rebuild_index", false)) {
-            com.zfile.app.index.Indexer.deleteIndex();
-            com.zfile.app.index.IndexService.startRebuild(this);
-        } else {
-            com.zfile.app.index.IndexService.startIfEmpty(this);
+    private void openInitialDestination(Intent intent) {
+        String deepLink = intent == null ? null : intent.getStringExtra("path");
+        if (MediaBuckets.isBucket(deepLink)) {
+            loadBucket(MediaBuckets.kindOf(deepLink));
+            return;
         }
-        indexHandler.post(indexTick);
-        Privilege.pool().execute(() -> {
-            com.zfile.app.open.OpenHelper.prune(this);
-            com.zfile.app.index.Indexer.maybeAutoRefresh();
-        });
-        handleIncomingArchive(getIntent());
-        String preset = getIntent() == null ? null : getIntent().getStringExtra("search");
-        if (preset != null && !preset.isEmpty()) {
-            Intent s = new Intent(this, SearchActivity.class);
-            s.putExtra(SearchActivity.EXTRA_ROOT, currentDir == null
-                    ? "/" : currentDir.getAbsolutePath());
-            s.putExtra(SearchActivity.EXTRA_QUERY, preset);
-            startActivity(s);
-        }
-
-        applyInsets();
-
-        askNotificationPermission();
-        if (!App.hasAllFilesAccess(this)) {
-            promptAllFiles();
-        }
-
-        String last = Prefs.getString(Prefs.KEY_LAST_DIR, "");
+        String preset = intent == null ? null : intent.getStringExtra("search");
         File start = Environment.getExternalStorageDirectory();
+        String last = Prefs.getString(Prefs.KEY_LAST_DIR, "");
         if (!last.isEmpty()) {
             File f = new File(last);
             if (f.isDirectory()) {
                 start = f;
             }
-        }
-        String deepLink = getIntent() == null ? null : getIntent().getStringExtra("path");
-        if (com.zfile.app.media.MediaBuckets.isBucket(deepLink)) {
-            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(deepLink));
-            return;
         }
         if (deepLink != null && !deepLink.isEmpty()) {
             File d = new File(deepLink);
@@ -269,50 +322,69 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         } else {
             showRoots();
         }
+        if (preset != null && !preset.isEmpty()) {
+            Intent s = new Intent(this, SearchActivity.class);
+            s.putExtra(SearchActivity.EXTRA_ROOT, state.dirPath() == null ? "/" : state.dirPath());
+            s.putExtra(SearchActivity.EXTRA_QUERY, preset);
+            startActivity(s);
+        }
     }
 
-
-    private final android.os.Handler indexHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
-
-    /** Everything dynamic shows up in the status bar: transfers, indexing, clipboard. */
-    private final Runnable indexTick = new Runnable() {
-        @Override
-        public void run() {
-            updateStatusBar();
-            indexHandler.postDelayed(this, 500);
-        }
-    };
-
-    private void handleIncomingArchive(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) {
             return;
         }
-        Uri data = intent.getData();
+        String action = intent.getAction();
+        Uri data = null;
+        boolean fromShare = false;
+        if (Intent.ACTION_VIEW.equals(action)) {
+            data = intent.getData();
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            fromShare = true;
+            data = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        }
         if (data == null) {
             return;
         }
-        if ("file".equals(data.getScheme()) && data.getPath() != null) {
-            Intent a = new Intent(this, ArchiveActivity.class);
-            a.putExtra(ArchiveActivity.EXTRA_PATH, data.getPath());
-            startActivity(a);
+        final Uri uri = data;
+        final boolean isShare = fromShare;
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            routeIncomingFile(uri.getPath(), isShare);
             return;
         }
         Privilege.pool().execute(() -> {
-            String local = com.zfile.app.open.OpenHelper.localCopyFrom(this, data, null);
+            String local = OpenHelper.localCopyFrom(this, uri, null);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
                 if (local == null) {
-                    toast(getString(R.string.toast_failed, String.valueOf(data)));
+                    toast(getString(R.string.toast_failed, String.valueOf(uri)));
                     return;
                 }
-                Intent a = new Intent(this, ArchiveActivity.class);
-                a.putExtra(ArchiveActivity.EXTRA_PATH, local);
-                startActivity(a);
+                routeIncomingFile(local, isShare);
             });
         });
+    }
+
+    private void routeIncomingFile(String path, boolean isShare) {
+        String name = new File(path).getName();
+        if (isShare) {
+            toast(getString(R.string.share_received, name));
+        }
+        if (ArchiveEngine.isArchive(name) && !ApkInstaller.isPackage(name)) {
+            Intent a = new Intent(this, ArchiveActivity.class);
+            a.putExtra(ArchiveActivity.EXTRA_PATH, path);
+            startActivity(a);
+        } else if (TextEditor.isText(name)) {
+            TextEditor.open(this, path, name);
+        } else if (ApkInstaller.isPackage(name)) {
+            ApkInstaller.open(this, path, name);
+        } else {
+            OpenHelper.open(this, path, name);
+        }
     }
 
     @Override
@@ -322,41 +394,38 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             return;
         }
         setIntent(intent);
-        handleIncomingArchive(intent);
+        handleIncomingIntent(intent);
         String path = intent.getStringExtra("path");
         String reveal = intent.getStringExtra("reveal");
         if (reveal != null && !reveal.isEmpty()) {
-            pendingReveal = reveal;
+            state.setPendingReveal(reveal);
         }
-        if (com.zfile.app.media.MediaBuckets.isBucket(path)) {
-            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(path));
-        } else if (path != null && Fs.exists(new java.io.File(path))) {
-            load(new java.io.File(path));
+        if (MediaBuckets.isBucket(path)) {
+            loadBucket(MediaBuckets.kindOf(path));
+        } else if (path != null && Fs.exists(new File(path))) {
+            load(new File(path));
         }
         String preset = intent.getStringExtra("search");
         if (preset != null && !preset.isEmpty()) {
             Intent s = new Intent(this, SearchActivity.class);
-            s.putExtra(SearchActivity.EXTRA_ROOT, currentDir == null
-                    ? "/" : currentDir.getAbsolutePath());
+            s.putExtra(SearchActivity.EXTRA_ROOT, state.dirPath() == null ? "/" : state.dirPath());
             s.putExtra(SearchActivity.EXTRA_QUERY, preset);
             startActivity(s);
         }
     }
-    /** The home page is always a grid; folders keep whatever the user picked. */
-    /** The home page is always a grid; every other screen follows the saved preference. */
+
+    private int savedViewMode() {
+        return Prefs.getInt(Prefs.KEY_VIEW_MODE, Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0);
+    }
+
     private void applyLayoutManager() {
-        int mode = Prefs.getInt(Prefs.KEY_VIEW_MODE,
-                Prefs.getBool(Prefs.KEY_GRID, false) ? 2 : 0);
-        boolean grid = applyingHome || mode == 2;
+        boolean isHome = state.isHome();
+        int mode = savedViewMode();
+        boolean grid = isHome || mode == 2;
+        adapter.setHomeMode(isHome);
         if (grid) {
-            GridLayoutManager glm = new GridLayoutManager(this, 3);
-            glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-                @Override
-                public int getSpanSize(int position) {
-                    return 1;
-                }
-            });
-            list.setLayoutManager(glm);
+            int spans = isHome ? 3 : 3;
+            list.setLayoutManager(new GridLayoutManager(this, spans));
             adapter.setViewMode(2);
         } else {
             list.setLayoutManager(new LinearLayoutManager(this));
@@ -377,7 +446,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(bars.left, bars.top, bars.right, 0);
-            // the strip rides above the keyboard instead of behind it
             bottomArea.setPadding(0, 0, 0, App.bottomInset(insets));
             return WindowInsetsCompat.CONSUMED;
         });
@@ -396,7 +464,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             pull.setPullEnabled(Prefs.getBool(Prefs.KEY_PULL_REFRESH, true));
             pull.setIndexHoldEnabled(Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true));
         }
-        if (!applyingHome) {
+        if (!state.isHome()) {
             applyLayoutManager();
         }
         updateFab();
@@ -405,9 +473,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            if (currentDir != null) {
-                load(currentDir);
-            } else if (bucketKind == null) {
+            if (state.isDir()) {
+                load(currentDirFile());
+            } else if (state.isHome()) {
                 showRoots();
             }
         }));
@@ -425,25 +493,24 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         super.onDestroy();
     }
 
+    private File currentDirFile() {
+        String p = state.dirPath();
+        return p == null ? null : new File(p);
+    }
+
     // ------------------------------------------------------------- navigation
 
-    /** Entries that only lead somewhere else: buckets and the three roots. */
-    private static boolean isEntry(FileItem item) {
-        return item.iconRes != 0 || com.zfile.app.media.MediaBuckets.isBucket(item.path);
+    private FileItem bucket(String kind, int label, int icon) {
+        return new FileItem(MediaBuckets.SCHEME + kind, getString(label), true, 0, 0, false, icon);
     }
 
-    private FileItem bucket(String kind, int label, int icon) {
-        return new FileItem(com.zfile.app.media.MediaBuckets.SCHEME + kind,
-                getString(label), true, 0, 0, false, icon);
-    }
     private List<FileItem> roots() {
         List<FileItem> out = new ArrayList<>();
-        // media buckets: instant, backed by the system media database
-        out.add(bucket(com.zfile.app.media.MediaBuckets.MUSIC, R.string.bucket_music, R.drawable.ic_bucket_music));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.DOCUMENT, R.string.bucket_documents, R.drawable.ic_bucket_doc));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.IMAGE, R.string.bucket_images, R.drawable.ic_bucket_image));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.VIDEO, R.string.bucket_videos, R.drawable.ic_bucket_video));
-        out.add(bucket(com.zfile.app.media.MediaBuckets.ARCHIVE, R.string.bucket_archives, R.drawable.ic_bucket_archive));
+        out.add(bucket(MediaBuckets.MUSIC, R.string.bucket_music, R.drawable.ic_bucket_music));
+        out.add(bucket(MediaBuckets.DOCUMENT, R.string.bucket_documents, R.drawable.ic_bucket_doc));
+        out.add(bucket(MediaBuckets.IMAGE, R.string.bucket_images, R.drawable.ic_bucket_image));
+        out.add(bucket(MediaBuckets.VIDEO, R.string.bucket_videos, R.drawable.ic_bucket_video));
+        out.add(bucket(MediaBuckets.ARCHIVE, R.string.bucket_archives, R.drawable.ic_bucket_archive));
         File ext = Environment.getExternalStorageDirectory();
         if (ext != null) {
             out.add(new FileItem(ext.getAbsolutePath(), getString(R.string.internal_storage),
@@ -488,30 +555,27 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void showRoots() {
-        loadSeq++;
-        currentDir = null;
-        bucketKind = null;
+        state.enterHome();
         bucketItems.clear();
         exitSelection();
-        applyingHome = true;
-        adapter.submit(roots());
         applyLayoutManager();
+        adapter.submit(roots());
         buildCrumb();
         emptyView.setText(R.string.empty_dir);
         emptyView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
         status.setText(getString(R.string.status_count, adapter.getItemCount()));
         updateDisk();
-        toolbar.setTitle(getString(R.string.home) + "  ▾");
-        attachTitleClick();
+        updateTitle();
         updateFab();
     }
 
     private void load(File dir) {
-        final int seq = ++loadSeq;
-        currentDir = dir;
-        bucketKind = null;
+        if (dir == null) {
+            showRoots();
+            return;
+        }
+        final int seq = state.enterDir(dir.getAbsolutePath());
         bucketItems.clear();
-        applyingHome = false;
         applyLayoutManager();
         Prefs.putString(Prefs.KEY_LAST_DIR, dir.getAbsolutePath());
         exitSelection();
@@ -525,30 +589,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
         Privilege.pool().execute(() -> {
             List<FileItem> items = Fs.list(dir, showHidden);
-            Collections.sort(items, (a, b) -> {
-                if (a.dir != b.dir) {
-                    return a.dir ? -1 : 1;
-                }
-                int c;
-                switch (sort) {
-                    case 1:
-                        c = Long.compare(a.size, b.size);
-                        break;
-                    case 2:
-                        c = Long.compare(a.modified, b.modified);
-                        break;
-                    case 3:
-                        c = extensionOfName(a.name).compareTo(extensionOfName(b.name));
-                        if (c == 0) {
-                            c = a.name.compareToIgnoreCase(b.name);
-                        }
-                        break;
-                    default:
-                        c = a.name.compareToIgnoreCase(b.name);
-                        break;
-                }
-                return desc ? -c : c;
-            });
+            BrowserState.sortItems(items, sort, desc, true);
             long total = 0;
             for (FileItem i : items) {
                 if (!i.dir) {
@@ -558,7 +599,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             final List<FileItem> out = items;
             final long ftotal = total;
             runOnUiThread(() -> {
-                if (seq != loadSeq || isFinishing() || isDestroyed()) {
+                if (!state.isCurrentSeq(seq) || isFinishing() || isDestroyed()) {
                     return;
                 }
                 adapter.submit(out);
@@ -574,7 +615,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 if (out.size() <= 400) {
                     Privilege.pool().execute(() -> {
                         for (FileItem it : out) {
-                            if (seq != loadSeq) {
+                            if (!state.isCurrentSeq(seq)) {
                                 return;
                             }
                             if (!it.dir) {
@@ -584,7 +625,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                             if (kids != null) {
                                 final int n = kids.length;
                                 runOnUiThread(() -> {
-                                    if (seq == loadSeq) {
+                                    if (state.isCurrentSeq(seq)) {
                                         adapter.setCount(it.path, n);
                                     }
                                 });
@@ -598,31 +639,33 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         });
     }
 
-    /** Title for a bucket kind. */
+    private void refreshCurrent() {
+        if (state.isBucket()) {
+            loadBucket(state.bucketKind());
+        } else if (state.isDir()) {
+            load(currentDirFile());
+        } else {
+            showRoots();
+        }
+    }
+
     private String bucketLabel(String kind) {
         switch (kind) {
-            case com.zfile.app.media.MediaBuckets.DOCUMENT:
+            case MediaBuckets.DOCUMENT:
                 return getString(R.string.bucket_documents);
-            case com.zfile.app.media.MediaBuckets.IMAGE:
+            case MediaBuckets.IMAGE:
                 return getString(R.string.bucket_images);
-            case com.zfile.app.media.MediaBuckets.VIDEO:
+            case MediaBuckets.VIDEO:
                 return getString(R.string.bucket_videos);
-            case com.zfile.app.media.MediaBuckets.ARCHIVE:
+            case MediaBuckets.ARCHIVE:
                 return getString(R.string.bucket_archives);
             default:
                 return getString(R.string.bucket_music);
         }
     }
 
-    /**
-     * Opens a media bucket as if it were a folder: same toolbar, same selection model,
-     * same bottom bar. The only difference is where the rows come from.
-     */
     private void loadBucket(String kind) {
-        loadSeq++;
-        bucketKind = kind;
-        currentDir = null;
-        applyingHome = false;
+        state.enterBucket(kind);
         bucketItems.clear();
         bucketTotal = 0;
         bucketBytes = 0;
@@ -639,26 +682,23 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         loadBucketPage(0);
     }
 
-    /** Pulls one page of a bucket and appends it to the list. */
     private void loadBucketPage(final int offset) {
-        if (bucketKind == null || bucketLoading) {
+        if (!state.isBucket() || bucketLoading) {
             return;
         }
         bucketLoading = true;
-        final String kind = bucketKind;
-        final int seq = loadSeq;
+        final String kind = state.bucketKind();
+        final int seq = state.currentSeq();
         Privilege.pool().execute(() -> {
-            final int count = offset == 0
-                    ? com.zfile.app.media.MediaBuckets.count(this, kind) : bucketTotal;
-            List<FileItem> page = com.zfile.app.media.MediaBuckets.page(this, kind,
-                    offset, BUCKET_PAGE);
+            final int count = offset == 0 ? MediaBuckets.count(this, kind) : bucketTotal;
+            List<FileItem> page = MediaBuckets.page(this, kind, offset, BUCKET_PAGE);
             if (offset == 0 && page.isEmpty()) {
-                page = com.zfile.app.media.MediaBuckets.scan(this, kind, Integer.MAX_VALUE);
+                page = MediaBuckets.scan(this, kind, Integer.MAX_VALUE);
             }
             final List<FileItem> rows = page;
             final int total = Math.max(count, offset + rows.size());
             runOnUiThread(() -> {
-                if (seq != loadSeq || !kind.equals(bucketKind)
+                if (!state.isCurrentSeq(seq) || !kind.equals(state.bucketKind())
                         || isFinishing() || isDestroyed()) {
                     return;
                 }
@@ -676,28 +716,10 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         });
     }
 
-    /** Applies the current sort and hands the list to the adapter. */
     private void submitBucket() {
         final int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
         final boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
-        Collections.sort(bucketItems, (a, b) -> {
-            int c;
-            switch (sort) {
-                case 1:
-                    c = Long.compare(a.size, b.size);
-                    break;
-                case 2:
-                    c = Long.compare(a.modified, b.modified);
-                    break;
-                case 3:
-                    c = extensionOfName(a.name).compareTo(extensionOfName(b.name));
-                    break;
-                default:
-                    c = a.name.compareToIgnoreCase(b.name);
-                    break;
-            }
-            return desc ? -c : c;
-        });
+        BrowserState.sortItems(bucketItems, sort, desc, false);
         adapter.submit(new ArrayList<>(bucketItems));
         emptyView.setText(R.string.empty_dir);
         emptyView.setVisibility(bucketItems.isEmpty() ? View.VISIBLE : View.GONE);
@@ -706,9 +728,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         updateTitle();
     }
 
-    /** Called from the scroll listener: pull the next page near the end. */
     private void maybeLoadBucketMore() {
-        if (bucketKind == null || bucketLoading) {
+        if (!state.isBucket() || bucketLoading) {
             return;
         }
         if (bucketItems.size() >= bucketTotal && bucketTotal > 0) {
@@ -727,6 +748,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             loadBucketPage(bucketItems.size());
         }
     }
+
     private void navigateTo(String path) {
         File f = new File(path);
         if (Fs.exists(f)) {
@@ -741,20 +763,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             exitSelection();
             return;
         }
-        if (bucketKind != null) {
+        if (state.isBucket()) {
             showRoots();
             return;
         }
-        if (currentDir == null) {
+        if (!state.isDir()) {
             return;
         }
-        String p = currentDir.getAbsolutePath();
+        String p = state.dirPath();
         File ext = Environment.getExternalStorageDirectory();
         if ("/".equals(p) || (ext != null && p.equals(ext.getAbsolutePath()))) {
             showRoots();
             return;
         }
-        File parent = currentDir.getParentFile();
+        File parent = new File(p).getParentFile();
         if (parent == null) {
             showRoots();
         } else {
@@ -765,14 +787,20 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     private void goHome() {
         String dir = Prefs.getString(Prefs.KEY_HOME_DIR, "");
         if (!dir.isEmpty() && new File(dir).isDirectory()) {
-            navigateTo(dir);
+            if (state.isDir() && dir.equals(state.dirPath())) {
+                showRoots();
+            } else {
+                navigateTo(dir);
+            }
+            return;
+        }
+        if (!state.isHome()) {
+            showRoots();
             return;
         }
         File ext = Environment.getExternalStorageDirectory();
         if (ext != null && ext.isDirectory()) {
             load(ext);
-        } else {
-            showRoots();
         }
     }
 
@@ -780,66 +808,51 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void buildCrumb() {
         crumb.removeAllViews();
-        addCrumb(getString(R.string.home), ROOTS_MARKER,
-                currentDir == null && bucketKind == null);
-        if (bucketKind != null) {
-            addCrumbSeparator();
-            addCrumb(bucketLabel(bucketKind), null, true);
+        addCrumb(getString(R.string.home), ROOTS_MARKER, state.isHome());
+        if (state.isBucket()) {
+            crumb.addView(UiStyle.crumbSeparator(this));
+            addCrumb(bucketLabel(state.bucketKind()), null, true);
             crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
             return;
         }
-        if (currentDir != null) {
-            String path = currentDir.getAbsolutePath();
+        if (state.isDir()) {
+            String path = state.dirPath();
             if ("/".equals(path)) {
-                addCrumbSeparator();
+                crumb.addView(UiStyle.crumbSeparator(this));
                 addCrumb("/", "/", true);
+            } else if (path.startsWith("/storage/emulated/")) {
+                int idx = path.indexOf("/", "/storage/emulated/".length());
+                String mid = idx < 0 ? path : path.substring(0, idx);
+                crumb.addView(UiStyle.crumbSeparator(this));
+                addCrumb(getString(R.string.internal_storage), mid, idx < 0);
+                if (idx >= 0) {
+                    String[] restParts = path.substring(idx).split("/");
+                    StringBuilder racc = new StringBuilder(mid);
+                    List<String[]> segs = new ArrayList<>();
+                    for (String rp : restParts) {
+                        if (!rp.isEmpty()) {
+                            racc.append('/').append(rp);
+                            segs.add(new String[]{rp, racc.toString()});
+                        }
+                    }
+                    for (int i = 0; i < segs.size(); i++) {
+                        crumb.addView(UiStyle.crumbSeparator(this));
+                        addCrumb(segs.get(i)[0], segs.get(i)[1], i == segs.size() - 1);
+                    }
+                }
             } else {
                 String[] parts = path.split("/");
                 StringBuilder acc = new StringBuilder();
-                int added = 0;
-                if (path.startsWith("/storage/emulated/")) {
-                    int idx = path.indexOf("/", "/storage/emulated/".length());
-                    String mid = idx < 0 ? path : path.substring(0, idx);
-                    addCrumbSeparator();
-                    added++;
-                    addCrumb(getString(R.string.internal_storage), mid, idx < 0);
-                    if (idx < 0) {
-                        crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
-                        return;
+                List<String[]> segs = new ArrayList<>();
+                for (String part : parts) {
+                    if (!part.isEmpty()) {
+                        acc.append('/').append(part);
+                        segs.add(new String[]{part, acc.toString()});
                     }
-                    String rest = path.substring(idx);
-                    String[] restParts = rest.split("/");
-                    StringBuilder racc = new StringBuilder(mid);
-                    for (int i = 1; i < restParts.length; i++) {
-                        if (restParts[i].isEmpty()) {
-                            continue;
-                        }
-                        racc.append('/').append(restParts[i]);
-                        addCrumbSeparator();
-                        added++;
-                        addCrumb(restParts[i], racc.toString(), false);
-                    }
-                    View last = crumb.getChildAt(crumb.getChildCount() - 1);
-                    if (last instanceof TextView) {
-                        ((TextView) last).setTypeface(Typeface.DEFAULT_BOLD);
-                    }
-                    crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
-                    return;
                 }
-                for (int i = 1; i < parts.length; i++) {
-                    if (parts[i].isEmpty()) {
-                        continue;
-                    }
-                    acc.append('/').append(parts[i]);
-                    addCrumbSeparator();
-                    added++;
-                    addCrumb(parts[i], acc.toString(), false);
-                }
-                if (added > 0) {
-                    View last = crumb.getChildAt(crumb.getChildCount() - 1);
-                    if (last instanceof TextView) {
-                        ((TextView) last).setTypeface(Typeface.DEFAULT_BOLD);
-                    }
+                for (int i = 0; i < segs.size(); i++) {
+                    crumb.addView(UiStyle.crumbSeparator(this));
+                    addCrumb(segs.get(i)[0], segs.get(i)[1], i == segs.size() - 1);
                 }
             }
         }
@@ -847,220 +860,115 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void addCrumb(String label, String path, boolean current) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setPadding(dp(6), dp(4), dp(6), dp(4));
-        tv.setTextColor(current ? 0xFF9E9E9E : 0xFF64B5F6);
-        if (path != null) {
-            tv.setOnClickListener(v -> {
-                if (ROOTS_MARKER.equals(path)) {
-                    showRoots();
-                } else {
-                    navigateTo(path);
-                }
-            });
-        }
-        crumb.addView(tv);
-    }
-
-    private void addCrumbSeparator() {
-        TextView tv = new TextView(this);
-        tv.setText("›");
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setPadding(dp(2), 0, dp(2), 0);
-        tv.setTextColor(0xFF9E9E9E);
-        crumb.addView(tv);
+        Runnable click = path == null ? null : () -> {
+            if (ROOTS_MARKER.equals(path)) {
+                showRoots();
+            } else {
+                navigateTo(path);
+            }
+        };
+        crumb.addView(UiStyle.crumbPill(this, label, current, click));
     }
 
     private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
+        return UiStyle.dp(this, v);
     }
 
-    // ---------------------------------------------------------- locations
+    // ---------------------------------------------------------- locations sheet
 
-    /** Tapping the toolbar title opens this: favourites plus common places. */
-    /** The toolbar creates its title view lazily, so bind the click late. */
-    private void attachTitleClick() {
-        toolbar.post(() -> {
-            for (int i = 0; i < toolbar.getChildCount(); i++) {
-                View child = toolbar.getChildAt(i);
-                if (child instanceof TextView) {
-                    child.setOnClickListener(v -> showLocations());
-                }
-            }
-        });
-    }
     private void showLocations() {
         final List<String> favs = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(6), dp(6), dp(6), dp(6));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
-        bg.setColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFF2A2A2A));
-        panel.setBackground(bg);
+        UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(
+                this, getString(R.string.loc_sheet_title), null);
 
-        final android.widget.PopupWindow[] holder = new android.widget.PopupWindow[1];
-
-        addLocHeader(panel, getString(R.string.loc_section_fav));
-        if (favs.isEmpty()) {
-            addLocNote(panel, getString(R.string.bookmark_empty));
+        if (!favs.isEmpty()) {
+            UiStyle.addSectionLabel(this, sh.body, getString(R.string.loc_section_fav));
+            for (int i = 0; i < favs.size(); i++) {
+                final String p = favs.get(i);
+                String raw = new File(p).getName();
+                String label = raw.isEmpty() ? p : raw;
+                UiStyle.addSheetRow(this, sh.body, i, favs.size(), R.drawable.ic_folder,
+                        label, p, () -> {
+                            sh.dialog.dismiss();
+                            navigateTo(p);
+                        }, () -> {
+                            removeBookmark(p);
+                            sh.dialog.dismiss();
+                            showLocations();
+                        });
+            }
         }
-        for (final String path : favs) {
-            String raw = new File(path).getName();
-            final String label = raw.isEmpty() ? path : raw;
-            addLocItem(panel, label, path, () -> {
-                if (holder[0] != null) {
-                    holder[0].dismiss();
-                }
+
+        UiStyle.addSectionLabel(this, sh.body, getString(R.string.loc_section_common));
+        File ext = Environment.getExternalStorageDirectory();
+        List<Object[]> places = commonPlaces(ext);
+        for (int i = 0; i < places.size(); i++) {
+            final String label = (String) places.get(i)[0];
+            final String path = (String) places.get(i)[1];
+            final int icon = (Integer) places.get(i)[2];
+            UiStyle.addSheetRow(this, sh.body, i, places.size(), icon, label, path, () -> {
+                sh.dialog.dismiss();
                 navigateTo(path);
             });
         }
 
-        addLocHeader(panel, getString(R.string.loc_section_common));
-        File ext = android.os.Environment.getExternalStorageDirectory();
-        addLocItem(panel, getString(R.string.loc_device), ext.getAbsolutePath(),
-                () -> {
-                    if (holder[0] != null) {
-                        holder[0].dismiss();
-                    }
-                    navigateTo(ext.getAbsolutePath());
-                });
-        for (String[] entry : commonPlaces(ext)) {
-            final String path = entry[1];
-            addLocItem(panel, entry[0], path, () -> {
-                if (holder[0] != null) {
-                    holder[0].dismiss();
-                }
-                navigateTo(path);
-            });
+        if (state.isDir()) {
+            UiStyle.addSectionLabel(this, sh.body, getString(R.string.loc_section_actions));
+            boolean marked = isBookmarked(state.dirPath());
+            UiStyle.addSheetRow(this, sh.body, 0, 1,
+                    marked ? R.drawable.ic_delete : R.drawable.ic_add,
+                    getString(marked ? R.string.menu_unbookmark : R.string.menu_bookmark),
+                    null, () -> {
+                        sh.dialog.dismiss();
+                        toggleBookmark();
+                    });
         }
 
-        addLocHeader(panel, getString(R.string.loc_section_actions));
-        addLocItem(panel, getString(R.string.menu_bookmark), "", () -> {
-            if (holder[0] != null) {
-                holder[0].dismiss();
-            }
-            addBookmark();
-        });
-        addLocItem(panel, getString(R.string.loc_manage), "", () -> {
-            if (holder[0] != null) {
-                holder[0].dismiss();
-            }
-            showBookmarks();
-        });
-
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(panel);
-
-        android.widget.PopupWindow pw = new android.widget.PopupWindow(scroll,
-                (int) (getResources().getDisplayMetrics().widthPixels * 0.78f),
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
-        pw.setElevation(dp(12));
-        pw.setOutsideTouchable(true);
-        int max = (int) (getResources().getDisplayMetrics().heightPixels * 0.6f);
-        scroll.setLayoutParams(new android.view.ViewGroup.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
-        pw.setHeight(max);
-        pw.showAsDropDown(toolbar, dp(12), 0);
-        holder[0] = pw;
+        sh.dialog.show();
     }
 
-    /** Name, path pairs for the places a person actually opens. */
-    private List<String[]> commonPlaces(File ext) {
+    private List<Object[]> commonPlaces(File ext) {
         String base = ext.getAbsolutePath();
-        List<String[]> out = new ArrayList<>();
-        out.add(new String[]{getString(R.string.menu_download), base + "/Download"});
-        out.add(new String[]{getString(R.string.loc_documents), base + "/Documents"});
-        out.add(new String[]{getString(R.string.loc_pictures),
-                base + "/Pictures"});
-        out.add(new String[]{getString(R.string.loc_music), base + "/Music"});
-        out.add(new String[]{getString(R.string.loc_movies), base + "/Movies"});
-        out.add(new String[]{getString(R.string.loc_appdata), base + "/Android/data"});
-        out.add(new String[]{getString(R.string.loc_root), "/"});
+        List<Object[]> out = new ArrayList<>();
+        out.add(new Object[]{getString(R.string.loc_device), base, R.drawable.ic_gate_device});
+        out.add(new Object[]{getString(R.string.menu_download), base + "/Download", R.drawable.ic_folder});
+        out.add(new Object[]{getString(R.string.loc_documents), base + "/Documents", R.drawable.ic_bucket_doc});
+        out.add(new Object[]{getString(R.string.loc_pictures), base + "/Pictures", R.drawable.ic_bucket_image});
+        out.add(new Object[]{getString(R.string.loc_music), base + "/Music", R.drawable.ic_bucket_music});
+        out.add(new Object[]{getString(R.string.loc_movies), base + "/Movies", R.drawable.ic_bucket_video});
+        out.add(new Object[]{getString(R.string.loc_appdata), base + "/Android/data", R.drawable.ic_gate_android});
+        out.add(new Object[]{getString(R.string.loc_root), "/", R.drawable.ic_gate_root});
         return out;
     }
 
-    private void addLocHeader(LinearLayout parent, String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setPadding(dp(14), dp(10), dp(14), dp(4));
-        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorPrimary, 0xFF7C4DFF));
-        parent.addView(tv);
+    private boolean isBookmarked(String path) {
+        return path != null && splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, "")).contains(path);
     }
 
-    private void addLocNote(LinearLayout parent, String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setPadding(dp(14), dp(2), dp(14), dp(6));
-        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
-        parent.addView(tv);
-    }
-
-    private void addLocItem(LinearLayout parent, String label, String subtitle,
-                            Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(14), dp(9), dp(14), dp(9));
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
-
-        TextView title = new TextView(this);
-        title.setText(label);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setMaxLines(1);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        title.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
-        row.addView(title);
-
-        if (!subtitle.isEmpty()) {
-            TextView sub = new TextView(this);
-            sub.setText(subtitle);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            sub.setMaxLines(1);
-            sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            sub.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
-            row.addView(sub);
+    private void removeBookmark(String path) {
+        List<String> items = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
+        if (items.remove(path)) {
+            Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(items));
+            toast(getString(R.string.bookmark_removed));
+            updateMenuVisibility();
         }
-
-        row.setOnClickListener(v -> action.run());
-        parent.addView(row);
     }
-    private void addBookmark() {
-        if (currentDir == null) {
+
+    private void toggleBookmark() {
+        if (!state.isDir()) {
             return;
         }
+        String p = state.dirPath();
         List<String> items = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
-        String p = currentDir.getAbsolutePath();
-        if (!items.contains(p)) {
+        if (items.remove(p)) {
+            Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(items));
+            toast(getString(R.string.bookmark_removed));
+        } else {
             items.add(p);
             Prefs.putString(Prefs.KEY_BOOKMARKS, joinList(items));
+            toast(getString(R.string.bookmark_added));
         }
-        toast(getString(R.string.bookmark_added));
-    }
-
-    private void showBookmarks() {
-        final List<String> items = splitList(Prefs.getString(Prefs.KEY_BOOKMARKS, ""));
-        if (items.isEmpty()) {
-            toast(getString(R.string.bookmark_empty));
-            return;
-        }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.menu_bookmarks)
-                .setItems(items.toArray(new String[0]), (d, w) -> navigateTo(items.get(w)))
-                .setNeutralButton(R.string.fav_remove, (d, w) -> {
-                    Prefs.putString(Prefs.KEY_BOOKMARKS, "");
-                })
-                .show();
+        updateMenuVisibility();
     }
 
     private static List<String> splitList(String s) {
@@ -1105,25 +1013,59 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         boolean on = selecting && adapter.hasSelection();
         selectionBar.setVisibility(on ? View.VISIBLE : View.GONE);
         updateFab();
-        toolbar.setNavigationIcon(on ? R.drawable.ic_close : R.drawable.ic_up);
+        if (on) {
+            toolbar.setNavigationIcon(R.drawable.ic_close);
+            titleDrop.setVisibility(View.GONE);
+            titlePill.setClickable(false);
+        } else {
+            if (state.isHome()) {
+                toolbar.setNavigationIcon(null);
+            } else {
+                toolbar.setNavigationIcon(R.drawable.ic_up);
+            }
+            titleDrop.setVisibility(View.VISIBLE);
+            titlePill.setClickable(true);
+        }
         updateTitle();
+    }
+
+    private void updateMenuVisibility() {
+        if (toolbar == null || toolbar.getMenu() == null) {
+            return;
+        }
+        MenuItem viewItem = toolbar.getMenu().findItem(R.id.action_view);
+        if (viewItem != null) {
+            viewItem.setVisible(!state.isHome());
+        }
+        MenuItem bookmarkItem = toolbar.getMenu().findItem(R.id.action_bookmark);
+        if (bookmarkItem != null) {
+            bookmarkItem.setVisible(state.isDir());
+            if (state.isDir()) {
+                bookmarkItem.setTitle(isBookmarked(state.dirPath())
+                        ? R.string.menu_unbookmark : R.string.menu_bookmark);
+            }
+        }
     }
 
     private void updateTitle() {
         if (selecting && adapter.hasSelection()) {
-            toolbar.setTitle(getString(R.string.selected_count, adapter.selection().size()));
+            titleText.setText(getString(R.string.selected_count, adapter.selection().size()));
             status.setText(getString(R.string.status_selected, adapter.selection().size()));
-        } else if (bucketKind != null) {
-            toolbar.setTitle(bucketLabel(bucketKind) + "  ▾");
-            attachTitleClick();
-        } else if (currentDir != null) {
-            String n = displayName(currentDir);
-            toolbar.setTitle(n + "  ▾");
-            attachTitleClick();
+        } else if (state.isBucket()) {
+            titleText.setText(bucketLabel(state.bucketKind()));
+        } else if (state.isDir()) {
+            titleText.setText(displayName(currentDirFile()));
         } else {
-            toolbar.setTitle(getString(R.string.home) + "  ▾");
-            attachTitleClick();
+            titleText.setText(getString(R.string.home));
         }
+        if (!(selecting && adapter.hasSelection())) {
+            if (state.isHome()) {
+                toolbar.setNavigationIcon(null);
+            } else {
+                toolbar.setNavigationIcon(R.drawable.ic_up);
+            }
+        }
+        updateMenuVisibility();
     }
 
     private List<String> selectedPaths() {
@@ -1134,77 +1076,31 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return paths;
     }
 
-    /**
-     * Adds paths to the clipboard. Copy appends — the button means "add to the
-     * clipboard", not "replace it" — while cut starts a fresh move batch.
-     */
-    /** Read-only view of the clipboard, for screens that are not the browser. */
     static List<String> clipPaths() {
-        return Collections.unmodifiableList(clip);
+        return CLIP.paths();
     }
 
     static boolean clipIsCut() {
-        return clipCut;
+        return CLIP.isCut();
     }
 
-    private static void recalcClipCounts() {
-        int files = 0;
-        int dirs = 0;
-        for (String p : clip) {
-            if (new File(p).isDirectory()) {
-                dirs++;
-            } else {
-                files++;
-            }
-        }
-        clipFiles = files;
-        clipDirs = dirs;
-    }
-
-    /** Adds paths to the clipboard from another screen. */
     static void clipAdd(List<String> paths, boolean cut) {
-        if (cut) {
-            clip.clear();
-            clipCut = true;
-        } else if (clipCut) {
-            clip.clear();
-            clipCut = false;
-        }
-        for (String p : paths) {
-            if (!clip.contains(p)) {
-                clip.add(p);
-            }
-        }
-        recalcClipCounts();
+        CLIP.add(paths, cut);
     }
+
     private void addToClipboard(List<String> paths, boolean cut) {
         if (paths.isEmpty()) {
             return;
         }
-        if (cut) {
-            clip.clear();
-            clipCut = true;
-        } else if (clipCut) {
-            // mixing a copy into a pending move would silently cancel the moves
-            clip.clear();
-            clipCut = false;
-        }
-        int added = 0;
-        for (String p : paths) {
-            if (clip.contains(p)) {
-                continue;
-            }
-            clip.add(p);
-            added++;
-        }
+        int added = CLIP.add(paths, cut);
         if (added == 0) {
             toast(getString(R.string.clip_already));
             return;
         }
-        recalcClipCounts();
         updateFab();
-        toast(getString(R.string.clip_added, added, clip.size()));
+        toast(getString(R.string.clip_added, added, CLIP.size()));
     }
+
     private void copySelection(boolean cut) {
         List<String> paths = selectedPaths();
         if (paths.isEmpty()) {
@@ -1216,44 +1112,55 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void showSelectionMore() {
         final List<FileItem> sel = adapter.selectedItems();
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
+        UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(
+                this, getString(R.string.selected_count, sel.size()), null);
 
+        List<Object[]> entries = new ArrayList<>();
         if (sel.size() == 1) {
             final FileItem one = sel.get(0);
             if (!one.dir) {
-                labels.add(getString(R.string.menu_open_with));
-                actions.add(() -> openWith(one));
+                entries.add(new Object[]{R.drawable.ic_file, getString(R.string.menu_open_with),
+                        (Runnable) () -> openWith(one)});
             }
             if (ArchiveEngine.isArchive(one.name)) {
-                labels.add(getString(R.string.menu_extract));
-                actions.add(() -> confirmExtract(one));
+                entries.add(new Object[]{R.drawable.ic_bucket_archive, getString(R.string.menu_extract),
+                        (Runnable) () -> confirmExtract(one)});
+                entries.add(new Object[]{R.drawable.ic_check_shield, getString(R.string.menu_test_archive),
+                        (Runnable) () -> testArchive(one)});
             }
-            labels.add(getString(R.string.menu_open_parent));
-            actions.add(() -> revealInParent(one));
-            labels.add(getString(R.string.menu_info));
-            actions.add(() -> showInfo(one));
+            if (state.isBucket()) {
+                entries.add(new Object[]{R.drawable.ic_folder, getString(R.string.menu_open_parent),
+                        (Runnable) () -> revealInParent(one)});
+            }
+            entries.add(new Object[]{R.drawable.ic_info, getString(R.string.menu_info),
+                    (Runnable) () -> showInfo(one)});
         }
-        labels.add(getString(R.string.menu_compress));
-        actions.add(() -> askCompress(selectedPaths()));
-        labels.add(getString(R.string.select_all));
-        actions.add(() -> {
-            adapter.selectAll();
-            updateSelectionUi();
-        });
-        labels.add(getString(R.string.menu_invert));
-        actions.add(() -> {
-            adapter.invertSelection();
-            if (!adapter.hasSelection()) {
-                exitSelection();
-            } else {
-                updateSelectionUi();
-            }
-        });
+        entries.add(new Object[]{R.drawable.ic_bucket_archive, getString(R.string.menu_compress),
+                (Runnable) () -> askCompress(selectedPaths())});
+        entries.add(new Object[]{R.drawable.ic_vs_detail, getString(R.string.select_all),
+                (Runnable) () -> {
+                    adapter.selectAll();
+                    updateSelectionUi();
+                }});
+        entries.add(new Object[]{R.drawable.ic_vs_desc, getString(R.string.menu_invert),
+                (Runnable) () -> {
+                    adapter.invertSelection();
+                    if (!adapter.hasSelection()) {
+                        exitSelection();
+                    } else {
+                        updateSelectionUi();
+                    }
+                }});
 
-        new MaterialAlertDialogBuilder(this)
-                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
-                .show();
+        for (int i = 0; i < entries.size(); i++) {
+            final Runnable r = (Runnable) entries.get(i)[2];
+            UiStyle.addSheetRow(this, sh.body, i, entries.size(),
+                    (Integer) entries.get(i)[0], (String) entries.get(i)[1], null, () -> {
+                        sh.dialog.dismiss();
+                        r.run();
+                    });
+        }
+        sh.dialog.show();
     }
 
     // -------------------------------------------------------------- adapter
@@ -1269,14 +1176,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
             return;
         }
-        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
-            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(item.path));
+        if (MediaBuckets.isBucket(item.path)) {
+            loadBucket(MediaBuckets.kindOf(item.path));
             return;
         }
         if (item.dir) {
             load(new File(item.path));
-        } else if (com.zfile.app.install.ApkInstaller.isPackage(item.name)) {
-            com.zfile.app.install.ApkInstaller.open(this, item.path, item.name);
+        } else if (ApkInstaller.isPackage(item.name)) {
+            ApkInstaller.open(this, item.path, item.name);
         } else if (ArchiveEngine.isArchive(item.name)) {
             Intent i = new Intent(this, ArchiveActivity.class);
             i.putExtra(ArchiveActivity.EXTRA_PATH, item.path);
@@ -1288,8 +1195,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     @Override
     public void onLongClick(FileItem item) {
-        if (isEntry(item)) {
-            return;                 // entry points are not files: no file actions
+        if (BrowserState.isEntry(item)) {
+            return;
         }
         if (selecting) {
             toggleSelection(item);
@@ -1298,10 +1205,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         showItemSheet(item);
     }
 
-    /** Long press on the icon enters multi-select directly, in every view mode. */
     @Override
     public void onIconLongClick(FileItem item) {
-        if (isEntry(item)) {
+        if (BrowserState.isEntry(item)) {
             return;
         }
         if (!selecting) {
@@ -1311,14 +1217,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
 
-    /** Tap on the leading icon: same as long press — enter / toggle multi-select. */
     @Override
     public void onIconClick(FileItem item) {
         toggleSelection(item);
     }
 
     private void toggleSelection(FileItem item) {
-        if (isEntry(item)) {
+        if (BrowserState.isEntry(item)) {
             return;
         }
         if (!selecting) {
@@ -1332,105 +1237,103 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
     }
 
-    /** Long press opens the operations for that item. */
     private void showItemSheet(final FileItem item) {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
+        String sub = item.dir ? item.parent()
+                : Formatter.formatShortFileSize(this, item.size) + " · " + item.parent();
+        UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(this, item.name, sub);
 
+        List<Object[]> actions = new ArrayList<>();
         if (!item.dir) {
-            labels.add(getString(R.string.menu_open_with));
-            actions.add(() -> openWith(item));
+            actions.add(new Object[]{R.drawable.ic_file, getString(R.string.menu_open_with),
+                    (Runnable) () -> openWith(item)});
         }
         if (ArchiveEngine.isArchive(item.name)) {
-            labels.add(getString(R.string.menu_extract));
-            actions.add(() -> confirmExtract(item));
+            actions.add(new Object[]{R.drawable.ic_bucket_archive, getString(R.string.menu_extract),
+                    (Runnable) () -> confirmExtract(item)});
+            actions.add(new Object[]{R.drawable.ic_check_shield, getString(R.string.menu_test_archive),
+                    (Runnable) () -> testArchive(item)});
         }
-        labels.add(getString(R.string.menu_rename));
-        actions.add(() -> promptRename(item));
-        labels.add(getString(R.string.menu_open_parent));
-        actions.add(() -> revealInParent(item));
-        labels.add(getString(R.string.menu_copy));
-        actions.add(() -> addToClipboard(Collections.singletonList(item.path), false));
-        labels.add(getString(R.string.menu_cut));
-        actions.add(() -> addToClipboard(Collections.singletonList(item.path), true));
-        if (!item.dir) {
-            labels.add(getString(R.string.menu_compress));
-            actions.add(() -> askCompress(Collections.singletonList(item.path)));
+        actions.add(new Object[]{R.drawable.ic_rename, getString(R.string.menu_rename),
+                (Runnable) () -> promptRename(item)});
+        if (state.isBucket()) {
+            actions.add(new Object[]{R.drawable.ic_folder, getString(R.string.menu_open_parent),
+                    (Runnable) () -> revealInParent(item)});
         }
-        labels.add(getString(R.string.menu_delete));
-        actions.add(() -> confirmDelete(Collections.singletonList(item.path)));
-        labels.add(getString(R.string.menu_info));
-        actions.add(() -> showInfo(item));
-        labels.add(getString(R.string.multi_select));
-        actions.add(() -> enterSelection(item));
+        actions.add(new Object[]{R.drawable.ic_copy, getString(R.string.menu_copy),
+                (Runnable) () -> addToClipboard(Collections.singletonList(item.path), false)});
+        actions.add(new Object[]{R.drawable.ic_cut, getString(R.string.menu_cut),
+                (Runnable) () -> addToClipboard(Collections.singletonList(item.path), true)});
+        actions.add(new Object[]{R.drawable.ic_bucket_archive, getString(R.string.menu_compress),
+                (Runnable) () -> askCompress(Collections.singletonList(item.path))});
+        actions.add(new Object[]{R.drawable.ic_delete, getString(R.string.menu_delete),
+                (Runnable) () -> confirmDelete(Collections.singletonList(item.path))});
+        actions.add(new Object[]{R.drawable.ic_info, getString(R.string.menu_info),
+                (Runnable) () -> showInfo(item)});
+        actions.add(new Object[]{R.drawable.ic_vs_detail, getString(R.string.multi_select),
+                (Runnable) () -> enterSelection(item)});
 
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(item.name)
-                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
-                .show();
+        for (int i = 0; i < actions.size(); i++) {
+            final Runnable r = (Runnable) actions.get(i)[2];
+            UiStyle.addSheetRow(this, sh.body, i, actions.size(),
+                    (Integer) actions.get(i)[0], (String) actions.get(i)[1], null, () -> {
+                        sh.dialog.dismiss();
+                        r.run();
+                    });
+        }
+        sh.dialog.show();
     }
 
-    /** Text in our editor, everything else through the platform default handler. */
-    /** Jumps to the folder holding a file and selects it there. */
     private void revealInParent(FileItem item) {
         File parent = new File(item.path).getParentFile();
         if (parent == null || !Fs.exists(parent)) {
             toast(getString(R.string.toast_failed, item.path));
             return;
         }
-        pendingReveal = item.path;
+        state.setPendingReveal(item.path);
         load(parent);
     }
 
-    /** Applied after a load: select and scroll to the revealed row. */
     private void applyPendingReveal() {
-        if (pendingReveal == null) {
+        final String target = state.consumePendingReveal();
+        if (target == null) {
             return;
         }
-        final String target = pendingReveal;
-        pendingReveal = null;
-        for (FileItem it : adapter.allItems()) {
+        List<FileItem> all = adapter.allItems();
+        for (int i = 0; i < all.size(); i++) {
+            FileItem it = all.get(i);
             if (it.path.equals(target)) {
                 enterSelection(it);
-                int index = adapter.allItems().indexOf(it);
-                if (index >= 0) {
-                    list.scrollToPosition(index);
-                }
+                list.scrollToPosition(i);
                 return;
             }
         }
     }
+
     private void openWith(FileItem item) {
-        if (com.zfile.app.media.MediaBuckets.isBucket(item.path)) {
-            loadBucket(com.zfile.app.media.MediaBuckets.kindOf(item.path));
+        if (MediaBuckets.isBucket(item.path)) {
+            loadBucket(MediaBuckets.kindOf(item.path));
             return;
         }
-        com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
+        OpenHelper.open(this, item.path, item.name);
     }
+
     // ---------------------------------------------------------------- menu
 
     private boolean onMenu(MenuItem mi) {
         int id = mi.getItemId();
         if (id == R.id.action_refresh) {
-            if (bucketKind != null) {
-                loadBucket(bucketKind);
-            } else if (currentDir != null) {
-                load(currentDir);
-            } else {
-                showRoots();
-            }
+            refreshCurrent();
         } else if (id == R.id.action_view) {
             showViewSort();
-                } else if (id == R.id.action_search) {
+        } else if (id == R.id.action_search) {
             Intent s = new Intent(this, SearchActivity.class);
-            s.putExtra(SearchActivity.EXTRA_ROOT,
-                    currentDir == null ? "/" : currentDir.getAbsolutePath());
+            s.putExtra(SearchActivity.EXTRA_ROOT, state.dirPath() == null ? "/" : state.dirPath());
             startActivity(s);
         } else if (id == R.id.action_jump) {
             promptJump();
         } else if (id == R.id.action_bookmark) {
-            addBookmark();
-                                } else if (id == R.id.action_settings) {
+            toggleBookmark();
+        } else if (id == R.id.action_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else if (id == R.id.action_about) {
             startActivity(new Intent(this, AboutActivity.class));
@@ -1440,36 +1343,48 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return true;
     }
 
-    /** FAB menu: plain "new" when the clipboard is empty, action list when it is not. */
     private void showFabMenu() {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
-
-        labels.add(getString(R.string.menu_new_folder));
-        actions.add(this::promptNewFolder);
-
-        if (clip.isEmpty()) {
-            labels.add(getString(R.string.new_text_file));
-            actions.add(this::promptNewTextFile);
-        } else {
-            labels.add(getString(R.string.menu_paste) + " (" + clip.size() + ")");
-            actions.add(this::doPaste);
-            labels.add(getString(R.string.compress_here));
-            actions.add(this::compressCurrentSelectionOrHere);
-            labels.add(getString(R.string.clipboard_title) + " (" + clip.size() + ")");
-            actions.add(this::showClipboard);
+        boolean hasClip = !CLIP.isEmpty();
+        UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(
+                this, getString(hasClip ? R.string.fab_actions : R.string.fab_new), null);
+        if (hasClip) {
+            UiStyle.addSectionLabel(this, sh.body, getString(R.string.clipboard_title));
+            List<Object[]> clipItems = new ArrayList<>();
+            clipItems.add(new Object[]{R.drawable.ic_copy,
+                    getString(R.string.menu_paste) + " (" + CLIP.size() + ")",
+                    (Runnable) this::doPaste});
+            clipItems.add(new Object[]{R.drawable.ic_bucket_archive,
+                    getString(R.string.compress_here),
+                    (Runnable) this::compressCurrentSelectionOrHere});
+            clipItems.add(new Object[]{R.drawable.ic_view,
+                    getString(R.string.clipboard_title) + " (" + CLIP.size() + ")",
+                    (Runnable) this::showClipboard});
+            for (int i = 0; i < clipItems.size(); i++) {
+                final Runnable r = (Runnable) clipItems.get(i)[2];
+                UiStyle.addSheetRow(this, sh.body, i, clipItems.size(),
+                        (Integer) clipItems.get(i)[0], (String) clipItems.get(i)[1], null, () -> {
+                            sh.dialog.dismiss();
+                            r.run();
+                        });
+            }
+            UiStyle.addSectionLabel(this, sh.body, getString(R.string.fab_new));
         }
-
-        new MaterialAlertDialogBuilder(this)
-                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
-                .show();
+        List<Object[]> newItems = new ArrayList<>();
+        newItems.add(new Object[]{R.drawable.ic_folder, getString(R.string.menu_new_folder),
+                (Runnable) this::promptNewFolder});
+        newItems.add(new Object[]{R.drawable.ic_file, getString(R.string.new_text_file),
+                (Runnable) this::promptNewTextFile});
+        for (int i = 0; i < newItems.size(); i++) {
+            final Runnable r = (Runnable) newItems.get(i)[2];
+            UiStyle.addSheetRow(this, sh.body, i, newItems.size(),
+                    (Integer) newItems.get(i)[0], (String) newItems.get(i)[1], null, () -> {
+                        sh.dialog.dismiss();
+                        r.run();
+                    });
+        }
+        sh.dialog.show();
     }
 
-    /**
-     * Long press on the FAB: pack the clipboard into <first item>.zip right here, at the
-     * fastest level. No dialog, no options — that is the whole point of the gesture.
-     */
-    /** Recursive size of a path, using the same routing as the browser. */
     private static long sizeOf(String path) {
         File f = new File(path);
         if (!f.exists()) {
@@ -1484,35 +1399,32 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         return total;
     }
+
     private void compressClipHere() {
-        if (clip.isEmpty() || currentDir == null) {
+        File dir = currentDirFile();
+        if (CLIP.isEmpty() || dir == null) {
             return;
         }
-        String base = new File(clip.get(0)).getName();
+        String base = new File(CLIP.paths().get(0)).getName();
         if (base.isEmpty()) {
             base = "archive";
         }
         final String zipFmt = "7z".equals(Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip"))
                 ? "7z" : "zip";
-        File out = new File(currentDir, base + "." + zipFmt);
-        int i = 1;
-        while (out.exists()) {
-            out = new File(currentDir, base + " (" + (++i) + ")." + zipFmt);
-        }
+        final File target = BrowserState.uniqueFile(dir, base, zipFmt);
         final List<File> files = new ArrayList<>();
-        for (String p : clip) {
+        for (String p : CLIP.paths()) {
             files.add(new File(p));
         }
-        final File target = out;
-        final File dir = currentDir;
         exitSelection();
-        startBusy();
+        startBusy(getString(R.string.menu_compress) + "…");
         progress.setIndeterminate(false);
         Privilege.pool().execute(() -> {
             try {
                 ArchiveEngine.Progress cb = (pct, nm) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true));
                 ArchiveEngine.createArchive(files, target, zipFmt, 1, null, false, cb);
+                Indexer.updatePath(target.getAbsolutePath());
                 runOnUiThread(() -> {
                     stopBusy();
                     toast(getString(R.string.compressed, target.getName()));
@@ -1527,134 +1439,126 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             }
         });
     }
-    /** Compress whatever is selected, or the clipboard, or just the folder itself. */
+
     private void compressCurrentSelectionOrHere() {
         List<String> targets = selectedPaths();
-        if (targets.isEmpty() && !clip.isEmpty()) {
-            targets = new ArrayList<>(clip);
+        if (targets.isEmpty() && !CLIP.isEmpty()) {
+            targets = new ArrayList<>(CLIP.paths());
         }
-        if (targets.isEmpty() && currentDir != null) {
-            targets = Collections.singletonList(currentDir.getAbsolutePath());
+        if (targets.isEmpty() && state.isDir()) {
+            targets = Collections.singletonList(state.dirPath());
         }
         askCompress(targets);
     }
 
-    /** Rows listed per expanded folder; the value comes from settings. */
     private int clipPreview() {
         return Math.max(1, Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5));
     }
 
-    /**
-     * Clipboard panel: one row per pending item. A folder expands on a tap of the whole
-     * row; its children are read-only and capped at five.
-     */
     private void showClipboard() {
-        if (clip.isEmpty()) {
+        if (CLIP.isEmpty()) {
             toast(getString(R.string.clipboard_empty));
             return;
         }
-        final LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(4), dp(8), dp(4), dp(8));
-        for (String path : new ArrayList<>(clip)) {
-            list.addView(buildClipRow(path, 0, false));
+        UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(
+                this, getString(R.string.clipboard_title) + " (" + CLIP.size() + ")", null);
+        for (String path : new ArrayList<>(CLIP.paths())) {
+            sh.body.addView(buildClipRow(path, 0, false));
         }
-
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(list);
-
-        final androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.clipboard_title) + " (" + clip.size() + ")")
-                .setView(scroll)
-                .setNeutralButton(R.string.clipboard_clear, null)
-                .setNegativeButton(R.string.cancel, null)
-                .create();
-        dlg.setOnShowListener(d -> dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
-                .setOnClickListener(v -> {
-                    clip.clear();
-                    clipCut = false;
-                    recalcClipCounts();
-                    updateFab();
-                    dlg.dismiss();
-                }));
-        dlg.show();
+        TextView clearBtn = new TextView(this);
+        clearBtn.setText(R.string.clipboard_clear);
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        clearBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        clearBtn.setTextColor(UiStyle.onSecondaryContainer(this));
+        clearBtn.setBackground(UiStyle.ripple(this, UiStyle.secondaryContainer(this), 20));
+        clearBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(10);
+        clearBtn.setOnClickListener(v -> {
+            CLIP.clear();
+            updateFab();
+            sh.dialog.dismiss();
+        });
+        sh.body.addView(clearBtn, clp);
+        sh.dialog.show();
     }
 
-    /** One row plus, for folders, the hidden container its children land in. */
     private View buildClipRow(final String path, final int depth, final boolean child) {
         final File file = new File(path);
         final boolean dir = file.isDirectory();
+        boolean dark = UiStyle.isDark(this);
 
         LinearLayout wrapper = new LinearLayout(this);
         wrapper.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12 + depth * 16), dp(8), dp(8), dp(8));
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12 + depth * 16), dp(10), dp(8), dp(10));
+        row.setBackground(UiStyle.ripple(this, UiStyle.surfaceContainerHigh(this), 14));
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.bottomMargin = dp(4);
+        row.setLayoutParams(wlp);
 
         TextView badge = new TextView(this);
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        badge.setGravity(android.view.Gravity.CENTER);
-        badge.setTextColor(0xFFFFFFFF);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(4));
+        badge.setGravity(Gravity.CENTER);
+        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         if (dir) {
-            bg.setColor(0xFF0F6E6E);
             badge.setText("DIR");
+            badge.setTextColor(UiStyle.onPrimaryContainer(this));
+            badge.setBackground(UiStyle.roundRect(UiStyle.primaryContainer(this), dp(8)));
         } else {
-            String ext = extensionOfName(file.getName());
-            bg.setColor(FileAdapter.colorForExt(ext));
+            String ext = BrowserState.extensionOf(file.getName());
+            int[] pair = UiStyle.tonalBadgeColors(ext, dark);
             badge.setText(ext);
+            badge.setTextColor(pair[1]);
+            badge.setBackground(UiStyle.roundRect(pair[0], dp(8)));
         }
-        badge.setBackground(bg);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(34), dp(20));
-        blp.rightMargin = dp(10);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(36), dp(24));
+        blp.setMarginEnd(dp(10));
         row.addView(badge, blp);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView name = new TextView(this);
         name.setText(file.getName().isEmpty() ? path : file.getName());
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        name.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setTextColor(UiStyle.onSurface(this));
         texts.addView(name);
 
         TextView sub = new TextView(this);
         sub.setText(dir ? path : path + "  ·  "
-                + android.text.format.Formatter.formatShortFileSize(this, file.length()));
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                + Formatter.formatShortFileSize(this, file.length()));
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         sub.setMaxLines(1);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        sub.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        sub.setTextColor(UiStyle.onSurfaceVariant(this));
         texts.addView(sub);
         row.addView(texts);
 
         if (!child) {
             TextView remove = new TextView(this);
             remove.setText("✕");
-            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             remove.setPadding(dp(10), dp(4), dp(12), dp(4));
-            remove.setTextColor(0xFFB00020);
+            remove.setTextColor(UiStyle.onSurfaceVariant(this));
             remove.setOnClickListener(v -> {
-                clip.remove(path);
-                if (clip.isEmpty()) {
-                    clipCut = false;
-                }
-                recalcClipCounts();
+                CLIP.remove(path);
                 updateFab();
-                android.view.ViewGroup p = (android.view.ViewGroup) wrapper.getParent();
+                ViewGroup p = (ViewGroup) wrapper.getParent();
                 if (p != null) {
                     p.removeView(wrapper);
-                    if (clip.isEmpty()) {
+                    if (CLIP.isEmpty()) {
                         toast(getString(R.string.clipboard_cleared));
                     }
                 }
@@ -1676,7 +1580,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return wrapper;
     }
 
-    /** Tap a folder row to expand (first five children) or collapse it again. */
     private void toggleGroup(final LinearLayout group, final String path, final int depth) {
         if (group.getVisibility() == View.VISIBLE) {
             group.setVisibility(View.GONE);
@@ -1685,14 +1588,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         group.setVisibility(View.VISIBLE);
         group.removeAllViews();
-        group.addView(noteRow(R.string.loading));
+        group.addView(noteRow(R.string.loading, 0));
 
         Privilege.pool().execute(() -> {
             final List<FileItem> kids = Fs.list(new File(path), false);
             runOnUiThread(() -> {
                 group.removeAllViews();
                 if (kids.isEmpty()) {
-                    group.addView(noteRow(R.string.empty_dir));
+                    group.addView(noteRow(R.string.empty_dir, 0));
                     return;
                 }
                 int shown = 0;
@@ -1709,40 +1612,25 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         });
     }
 
-    private TextView noteRow(int res) {
-        return noteRow(res, 0);
-    }
-
     private TextView noteRow(int res, int arg) {
         TextView tv = new TextView(this);
         tv.setText(arg == 0 ? getString(res) : getString(res, arg));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tv.setPadding(dp(28), dp(6), dp(12), dp(6));
-        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        tv.setTextColor(UiStyle.onSurfaceVariant(this));
         return tv;
     }
 
-    private static String extensionOfName(String name) {
-        int dot = name.lastIndexOf('.');
-        if (dot < 0 || dot == name.length() - 1) {
-            return "?";
-        }
-        String ext = name.substring(dot + 1).toUpperCase(java.util.Locale.ROOT);
-        return ext.length() > 4 ? ext.substring(0, 4) : ext;
-    }
-    /** Swaps the FAB between "new" and "pending clipboard"; the count lives in the strip. */
     private void updateFab() {
         if (adapter != null) {
-            adapter.setClip(clip, clipCut);
+            adapter.setClip(CLIP.paths(), CLIP.isCut());
         }
         if (fab != null) {
-            // "new folder / new text file" only means something inside a real folder
             boolean selecting2 = selecting && adapter.hasSelection();
-            boolean meaningful = !applyingHome && bucketKind == null;
+            boolean meaningful = state.isDir();
             fab.setVisibility(selecting2 || !Prefs.getBool(Prefs.KEY_SHOW_FAB, true)
                     || !meaningful ? View.GONE : View.VISIBLE);
-            boolean pending = !clip.isEmpty();
+            boolean pending = !CLIP.isEmpty();
             fab.setImageResource(pending ? R.drawable.ic_more_vertical : R.drawable.ic_add);
             fab.setContentDescription(getString(pending
                     ? R.string.clipboard_title : R.string.fab_new));
@@ -1750,92 +1638,77 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         updateStatusBar();
     }
 
-    private boolean busy;
-    private String busyLabel;
-
-    /**
-     * The one status bar under the breadcrumb. Priority: an operation in flight, then a
-     * running index build, then whatever waits in the clipboard.
-     */
-    /** Volume usage of the current folder, written out in the bottom bar. */
     private void updateDisk() {
-        TextView label = findViewById(R.id.diskText);
-        if (label == null) {
+        if (diskText == null) {
             return;
         }
         try {
             String path;
-            if (currentDir == null) {
-                File ext = android.os.Environment.getExternalStorageDirectory();
+            if (!state.isDir()) {
+                File ext = Environment.getExternalStorageDirectory();
                 path = ext == null ? "/data" : ext.getAbsolutePath();
             } else {
-                path = currentDir.getAbsolutePath();
+                path = state.dirPath();
             }
-            android.os.StatFs stat = new android.os.StatFs(path);
+            StatFs stat = new StatFs(path);
             long total = stat.getBlockCountLong() * stat.getBlockSizeLong();
             long free = stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
             if (total <= 0) {
-                label.setVisibility(View.GONE);
+                diskText.setVisibility(View.GONE);
                 return;
             }
-            label.setVisibility(View.VISIBLE);
-            label.setText(getString(R.string.disk_text, fmtSize(free), fmtSize(total)));
+            diskText.setVisibility(View.VISIBLE);
+            diskText.setText(getString(R.string.disk_text, fmtSize(free), fmtSize(total)));
         } catch (Throwable e) {
-            label.setVisibility(View.GONE);
+            diskText.setVisibility(View.GONE);
         }
     }
 
     private static String fmtSize(long bytes) {
-        return android.text.format.Formatter.formatShortFileSize(
-                App.ctx(), bytes);
+        return Formatter.formatShortFileSize(App.ctx(), bytes);
     }
+
     private void updateStatusBar() {
-        View bar = findViewById(R.id.statusBar);
-        TextView text = findViewById(R.id.statusBarText);
-        TextView a1 = findViewById(R.id.statusBarAction1);
-        TextView a2 = findViewById(R.id.statusBarAction2);
-        if (bar == null || text == null) {
+        if (statusBar == null || statusBarText == null) {
             return;
         }
-        a1.setVisibility(View.GONE);
-        a2.setVisibility(View.GONE);
-        a1.setOnClickListener(null);
-        a2.setOnClickListener(null);
+        statusBarAction1.setVisibility(View.GONE);
+        statusBarAction2.setVisibility(View.GONE);
+        statusBarAction1.setOnClickListener(null);
+        statusBarAction2.setOnClickListener(null);
+        statusBarText.setOnClickListener(null);
 
         if (busy) {
-            bar.setVisibility(View.VISIBLE);
-            text.setText(busyLabel == null ? getString(R.string.loading) : busyLabel);
+            statusBar.setVisibility(View.VISIBLE);
+            statusBarText.setText(busyLabel == null ? getString(R.string.loading) : busyLabel);
             return;
         }
 
-        if (com.zfile.app.index.Indexer.isRunning()) {
-            int done = com.zfile.app.index.Indexer.runningDirs()
-                    + com.zfile.app.index.Indexer.runningFiles();
-            bar.setVisibility(View.VISIBLE);
-            text.setText(getString(R.string.index_strip, String.valueOf(done)));
-            a1.setVisibility(View.VISIBLE);
-            a1.setText(R.string.cancel);
-            a1.setOnClickListener(v -> startService(new Intent(this,
-                    com.zfile.app.index.IndexService.class)
-                    .setAction(com.zfile.app.index.IndexService.ACTION_CANCEL)));
+        if (Indexer.isRunning()) {
+            int done = Indexer.runningDirs() + Indexer.runningFiles();
+            statusBar.setVisibility(View.VISIBLE);
+            statusBarText.setText(getString(R.string.index_strip, String.valueOf(done)));
+            statusBarAction1.setVisibility(View.VISIBLE);
+            statusBarAction1.setText(R.string.cancel);
+            statusBarAction1.setOnClickListener(v -> startService(
+                    new Intent(this, IndexService.class).setAction(IndexService.ACTION_CANCEL)));
             return;
         }
 
-        if (clip.isEmpty()) {
-            bar.setVisibility(View.GONE);
+        if (CLIP.isEmpty()) {
+            statusBar.setVisibility(View.GONE);
             return;
         }
-        bar.setVisibility(View.VISIBLE);
-        text.setText(getString(R.string.clip_count, clipFiles, clipDirs));
-        a1.setVisibility(View.VISIBLE);
-        a1.setText(R.string.menu_paste_short);
-        a1.setOnClickListener(v -> doPaste());
-        a2.setVisibility(View.VISIBLE);
-        a2.setText(R.string.clipboard_clear);
-        a2.setOnClickListener(v -> {
-            clip.clear();
-            clipCut = false;
-            recalcClipCounts();
+        statusBar.setVisibility(View.VISIBLE);
+        statusBarText.setText(getString(R.string.clip_count, CLIP.fileCount(), CLIP.dirCount()));
+        statusBarText.setOnClickListener(v -> showClipboard());
+        statusBarAction1.setVisibility(View.VISIBLE);
+        statusBarAction1.setText(R.string.menu_paste_short);
+        statusBarAction1.setOnClickListener(v -> doPaste());
+        statusBarAction2.setVisibility(View.VISIBLE);
+        statusBarAction2.setText(R.string.clipboard_clear);
+        statusBarAction2.setOnClickListener(v -> {
+            CLIP.clear();
             updateFab();
         });
     }
@@ -1844,126 +1717,98 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setHint(R.string.path_hint);
-        if (currentDir != null) {
-            et.setText(currentDir.getAbsolutePath());
+        if (state.isDir()) {
+            et.setText(state.dirPath());
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.menu_jump)
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.ok, (d, w) ->
                         navigateTo(et.getText().toString().trim()))
                 .show();
     }
 
-    /** Popup panel: two labelled rows of icon buttons. */
-    /** Rebuilds the panel in place so a tap highlights instantly. */
-    private interface Repaint {
-        void run();
-    }
+    // --------------------------------------------------------- view/sort sheet
 
     private void showViewSort() {
-        final android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
-        final Repaint[] repaint = new Repaint[1];
+        final UiStyle.SheetHandle sh = UiStyle.buildBottomSheet(
+                this, getString(R.string.menu_view), null);
+        final Runnable[] repaint = new Runnable[1];
         repaint[0] = () -> {
-            holder.removeAllViews();
-            holder.addView(buildViewSortPanel(repaint[0]));
+            sh.body.removeAllViews();
+            populateViewSort(sh.body, repaint[0]);
         };
         repaint[0].run();
-        new MaterialAlertDialogBuilder(this)
-                .setView(holder)
-                .show();
+        sh.dialog.show();
     }
 
-    private View buildViewSortPanel(final Repaint repaint) {
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding((int) (d * 16), (int) (d * 12), (int) (d * 16), (int) (d * 16));
-
+    private void populateViewSort(LinearLayout body, Runnable repaint) {
         int mode = adapter.viewMode();
         int sort = Prefs.getInt(Prefs.KEY_SORT, 0);
         boolean desc = Prefs.getBool(Prefs.KEY_SORT_DESC, false);
         boolean hidden = Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false);
 
-        panel.addView(groupLabel(getString(R.string.vs_view)));
+        UiStyle.addSectionLabel(this, body, getString(R.string.vs_view));
         LinearLayout viewRow = iconRow();
-        addOption(this, viewRow, R.drawable.ic_vs_detail, R.string.view_detail, mode == 0, () -> {
+        addOption(viewRow, R.drawable.ic_vs_detail, R.string.view_detail, mode == 0, () -> {
             setViewMode(0);
             repaint.run();
         });
-        addOption(this, viewRow, R.drawable.ic_vs_compact, R.string.view_compact, mode == 1, () -> {
+        addOption(viewRow, R.drawable.ic_vs_compact, R.string.view_compact, mode == 1, () -> {
             setViewMode(1);
             repaint.run();
         });
-        addOption(this, viewRow, R.drawable.ic_vs_grid, R.string.view_grid, mode == 2, () -> {
+        addOption(viewRow, R.drawable.ic_vs_grid, R.string.view_grid, mode == 2, () -> {
             setViewMode(2);
             repaint.run();
         });
-        addOption(this, viewRow, R.drawable.ic_vs_hidden, R.string.view_hidden, hidden, () -> {
-            Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
-            if (currentDir != null) {
-                load(currentDir);
-            }
-            repaint.run();
-        });
-        panel.addView(viewRow);
+        if (state.isDir()) {
+            addOption(viewRow, R.drawable.ic_vs_hidden, R.string.view_hidden, hidden, () -> {
+                Prefs.putBool(Prefs.KEY_SHOW_HIDDEN, !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+                load(currentDirFile());
+                repaint.run();
+            });
+        }
+        body.addView(viewRow);
 
-        panel.addView(groupLabel(getString(R.string.vs_sort)));
+        UiStyle.addSectionLabel(this, body, getString(R.string.vs_sort));
         LinearLayout sortRow = iconRow();
-        addOption(this, sortRow, R.drawable.ic_vs_name, R.string.sort_name, sort == 0, () -> {
+        addOption(sortRow, R.drawable.ic_vs_name, R.string.sort_name, sort == 0, () -> {
             setSort(0);
             repaint.run();
         });
-        addOption(this, sortRow, R.drawable.ic_vs_size, R.string.sort_size, sort == 1, () -> {
+        addOption(sortRow, R.drawable.ic_vs_size, R.string.sort_size, sort == 1, () -> {
             setSort(1);
             repaint.run();
         });
-        addOption(this, sortRow, R.drawable.ic_vs_date, R.string.sort_date, sort == 2, () -> {
+        addOption(sortRow, R.drawable.ic_vs_date, R.string.sort_date, sort == 2, () -> {
             setSort(2);
             repaint.run();
         });
-        addOption(this, sortRow, R.drawable.ic_vs_type, R.string.sort_type, sort == 3, () -> {
+        addOption(sortRow, R.drawable.ic_vs_type, R.string.sort_type, sort == 3, () -> {
             setSort(3);
             repaint.run();
         });
-        addOption(this, sortRow, R.drawable.ic_vs_desc, R.string.sort_order, desc, () -> {
+        addOption(sortRow, R.drawable.ic_vs_desc, R.string.sort_order, desc, () -> {
             Prefs.putBool(Prefs.KEY_SORT_DESC, !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
-            if (bucketKind != null) {
+            if (state.isBucket()) {
                 submitBucket();
-            } else if (currentDir != null) {
-                load(currentDir);
+            } else if (state.isDir()) {
+                load(currentDirFile());
             }
             repaint.run();
         });
-        panel.addView(sortRow);
-
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        bg.setCornerRadius(d * 20);
-        bg.setColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorSurfaceContainerHigh, 0xFF2A2A2A));
-        panel.setBackground(bg);
-        return panel;
+        body.addView(sortRow);
     }
+
     private void setSort(int sort) {
         Prefs.putInt(Prefs.KEY_SORT, sort);
-        if (bucketKind != null) {
+        if (state.isBucket()) {
             submitBucket();
-        } else if (currentDir != null) {
-            load(currentDir);
+        } else if (state.isDir()) {
+            load(currentDirFile());
         }
-    }
-
-    private TextView groupLabel(String text) {
-        float d = getResources().getDisplayMetrics().density;
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
-        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurface, 0xFFEEEEEE));
-        tv.setPadding(0, (int) (d * 8), 0, (int) (d * 6));
-        return tv;
     }
 
     private LinearLayout iconRow() {
@@ -1972,50 +1817,38 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         return row;
     }
 
-    private static void addOption(android.app.Activity a, LinearLayout row, int icon,
-                                  int label, boolean active, Runnable action) {
-        float d = a.getResources().getDisplayMetrics().density;
-        LinearLayout cell = new LinearLayout(a);
+    private void addOption(LinearLayout row, int icon, int label, boolean active, Runnable action) {
+        LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
-        cell.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(0, (int) (d * 8), 0, (int) (d * 8));
-        cell.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(dp(4), dp(10), dp(4), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMarginStart(dp(2));
+        lp.setMarginEnd(dp(2));
+        cell.setLayoutParams(lp);
 
-        int tint = active
-                ? com.google.android.material.color.MaterialColors.getColor(a,
-                com.google.android.material.R.attr.colorPrimary, 0xFF6B2FD6)
-                : com.google.android.material.color.MaterialColors.getColor(a,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF999999);
+        int bg = active ? UiStyle.secondaryContainer(this) : UiStyle.surfaceContainerHigh(this);
+        int tint = active ? UiStyle.onSecondaryContainer(this) : UiStyle.onSurfaceVariant(this);
+        cell.setBackground(UiStyle.ripple(this, bg, 16));
 
-        android.widget.ImageView iv = new android.widget.ImageView(a);
+        ImageView iv = new ImageView(this);
         iv.setImageResource(icon);
         iv.setColorFilter(tint);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                (int) (d * 24), (int) (d * 24));
-        iv.setLayoutParams(ilp);
-        cell.addView(iv);
+        cell.addView(iv, new LinearLayout.LayoutParams(dp(22), dp(22)));
 
-        TextView tv = new TextView(a);
+        TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif",
+                Typeface.NORMAL));
         tv.setTextColor(tint);
-        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMaxLines(1);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = (int) (d * 4);
-        tv.setLayoutParams(tlp);
-        cell.addView(tv);
-
-        if (active) {
-            tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
-            android.graphics.drawable.GradientDrawable pill =
-                    new android.graphics.drawable.GradientDrawable();
-            pill.setCornerRadius(d * 10);
-            pill.setColor((tint & 0x00FFFFFF) | 0x33000000);
-            cell.setBackground(pill);
-        }
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(4);
+        cell.addView(tv, tlp);
 
         cell.setOnClickListener(v -> action.run());
         row.addView(cell);
@@ -2024,7 +1857,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     // ----------------------------------------------------------- file ops
 
     private void promptNewFolder() {
-        if (currentDir == null) {
+        final File dir = currentDirFile();
+        if (dir == null) {
             return;
         }
         EditText et = new EditText(this);
@@ -2032,21 +1866,21 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         et.setHint(R.string.folder_name);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.menu_new_folder)
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.create, (d, w) -> {
                     String name = et.getText().toString().trim();
                     if (name.isEmpty()) {
                         return;
                     }
-                    File target = new File(currentDir, name);
+                    File target = new File(dir, name);
                     Privilege.pool().execute(() -> {
                         boolean ok = Fs.mkdir(target);
                         runOnUiThread(() -> {
                             if (!ok) {
                                 toast(getString(R.string.toast_failed, "mkdir " + name));
                             }
-                            load(currentDir);
+                            load(dir);
                         });
                     });
                 })
@@ -2054,46 +1888,47 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void promptNewTextFile() {
-        if (currentDir == null) {
+        final File dir = currentDirFile();
+        if (dir == null) {
             return;
         }
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setHint("untitled.txt");
         et.setText("untitled.txt");
+        et.setSelection(0, 8);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.new_text_file)
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.create, (d, w) -> {
-                    String name = et.getText().toString().trim();
-                    if (name.isEmpty()) {
+                    String fileName = BrowserState.normalizeNewFileName(et.getText().toString());
+                    if (fileName.isEmpty()) {
                         return;
                     }
-                    if (!name.toLowerCase().endsWith(".txt")) {
-                        name = name + ".txt";
-                    }
-                    final String fileName = name;
-                    File target = new File(currentDir, fileName);
+                    File target = new File(dir, fileName);
                     Privilege.pool().execute(() -> {
                         boolean ok = Fs.createFile(target);
                         runOnUiThread(() -> {
                             if (!ok) {
                                 toast(getString(R.string.toast_failed, fileName));
                             }
-                            load(currentDir);
+                            load(dir);
                         });
                     });
                 })
                 .show();
     }
+
     private void promptRename(FileItem item) {
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);
         et.setText(item.name);
+        int selEnd = BrowserState.renameSelectionEnd(item.name, item.dir);
+        et.setSelection(0, selEnd);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.menu_rename)
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.ok, (d, w) -> {
                     String name = et.getText().toString().trim();
@@ -2105,8 +1940,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     Privilege.pool().execute(() -> {
                         boolean ok = Fs.rename(src, dst);
                         if (ok) {
-                            com.zfile.app.index.Indexer.forgetTree(src.getAbsolutePath());
-                            com.zfile.app.index.Indexer.updatePath(dst.getAbsolutePath());
+                            Indexer.forgetTree(src.getAbsolutePath());
+                            Indexer.updatePath(dst.getAbsolutePath());
                         }
                         runOnUiThread(() -> {
                             if (!ok) {
@@ -2129,7 +1964,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void doDelete(List<String> paths) {
-        startBusy();
+        startBusy(getString(R.string.menu_delete) + "…");
         exitSelection();
         Privilege.pool().execute(() -> {
             int done = 0;
@@ -2138,16 +1973,12 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 if (Fs.delete(new File(p))) {
                     done++;
                     deleted.add(p);
-                    com.zfile.app.index.Indexer.forgetTree(p);
+                    Indexer.forgetTree(p);
                 }
             }
             final int fdone = done;
             runOnUiThread(() -> {
-                if (!deleted.isEmpty() && clip.removeAll(deleted)) {
-                    if (clip.isEmpty()) {
-                        clipCut = false;
-                    }
-                    recalcClipCounts();
+                if (!deleted.isEmpty() && CLIP.removeAll(deleted)) {
                     updateFab();
                 }
                 stopBusy();
@@ -2155,18 +1986,6 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 refreshCurrent();
             });
         });
-    }
-
-    private void refreshCurrent() {
-        if (currentDir != null) {
-            load(currentDir);
-        } else if (bucketKind != null) {
-            loadBucket(bucketKind);
-        }
-    }
-
-    private void startBusy() {
-        startBusy(getString(R.string.loading));
     }
 
     private void startBusy(String label) {
@@ -2185,16 +2004,13 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         updateStatusBar();
     }
 
-
-
-
     private void doPaste() {
-        if (clip.isEmpty() || currentDir == null) {
+        final File dest = currentDirFile();
+        if (CLIP.isEmpty() || dest == null) {
             return;
         }
-        final List<String> srcs = new ArrayList<>(clip);
-        final boolean cut = clipCut;
-        final File dest = currentDir;
+        final List<String> srcs = new ArrayList<>(CLIP.paths());
+        final boolean cut = CLIP.isCut();
         if (!Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true)) {
             executePaste(srcs, cut, dest, true);
             return;
@@ -2232,7 +2048,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void executePaste(List<String> srcs, boolean cut, File dest, boolean overwrite) {
-        startBusy();
+        startBusy(getString(R.string.menu_paste) + "…");
         Privilege.pool().execute(() -> {
             int done = 0;
             final List<String> succeeded = new ArrayList<>();
@@ -2250,19 +2066,15 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                     done++;
                     succeeded.add(p);
                     if (cut) {
-                        com.zfile.app.index.Indexer.forgetTree(src.getAbsolutePath());
+                        Indexer.forgetTree(src.getAbsolutePath());
                     }
-                    com.zfile.app.index.Indexer.updatePath(dst.getAbsolutePath());
+                    Indexer.updatePath(dst.getAbsolutePath());
                 }
             }
             final int fdone = done;
             runOnUiThread(() -> {
                 if (cut && !succeeded.isEmpty()) {
-                    clip.removeAll(succeeded);
-                    if (clip.isEmpty()) {
-                        clipCut = false;
-                    }
-                    recalcClipCounts();
+                    CLIP.removeAll(succeeded);
                     updateFab();
                 }
                 stopBusy();
@@ -2274,6 +2086,58 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     // ------------------------------------------------------------- archive
 
+    private void testArchive(FileItem item) {
+        testArchive(item, null);
+    }
+
+    private void testArchive(final FileItem item, final String password) {
+        startBusy(getString(R.string.testing_archive, item.name));
+        progress.setIndeterminate(false);
+        final File archive = new File(item.path);
+        Privilege.pool().execute(() -> {
+            String error = null;
+            boolean maybePw = false;
+            try {
+                ArchiveEngine.test(archive, password, (pct, name) ->
+                        runOnUiThread(() -> progress.setProgressCompat(pct, true)));
+            } catch (Throwable t) {
+                App.diag("archive test failed: " + t);
+                error = String.valueOf(t.getMessage());
+                String low = error.toLowerCase(Locale.ROOT);
+                maybePw = low.contains("password") || low.contains("encrypted");
+            }
+            final String ferr = error;
+            final boolean fMaybePw = maybePw;
+            runOnUiThread(() -> {
+                stopBusy();
+                if (ferr == null) {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(item.name)
+                            .setMessage(R.string.archive_test_ok)
+                            .setPositiveButton(R.string.ok, null)
+                            .show();
+                } else if (fMaybePw) {
+                    EditText et = new EditText(this);
+                    et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                    et.setHint(R.string.password_hint);
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.password_title)
+                            .setView(UiStyle.dialogInput(this, et))
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.ok,
+                                    (d, w) -> testArchive(item, et.getText().toString()))
+                            .show();
+                } else {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(item.name)
+                            .setMessage(getString(R.string.archive_test_failed, ferr))
+                            .setPositiveButton(R.string.ok, null)
+                            .show();
+                }
+            });
+        });
+    }
+
     private void confirmExtract(FileItem item) {
         String base = ArchiveEngine.baseName(item.name);
         String[] opts = {
@@ -2283,8 +2147,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.menu_extract)
                 .setItems(opts, (d, w) -> {
-                    File dest = (w == 1) ? new File(item.parent(), base)
-                            : new File(item.parent());
+                    File dest = (w == 1) ? new File(item.parent(), base) : new File(item.parent());
                     askOverwrite(item, dest);
                 })
                 .show();
@@ -2304,14 +2167,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private void doExtract(FileItem item, File dest, ArchiveEngine.Overwrite ow) {
-        startBusy();
+        startBusy(getString(R.string.opening_entry, item.name));
         progress.setIndeterminate(false);
         final File archive = new File(item.path);
         Privilege.pool().execute(() -> {
             try {
                 int n = ArchiveEngine.extract(archive, dest, ow, null, null, (pct, name) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true)));
-                com.zfile.app.index.Indexer.updatePath(dest.getAbsolutePath());
+                Indexer.updatePath(dest.getAbsolutePath());
                 runOnUiThread(() -> {
                     stopBusy();
                     toast(getString(R.string.extracted, n, dest.getAbsolutePath()));
@@ -2334,18 +2197,18 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.password_title)
                 .setMessage(String.valueOf(cause.getMessage()))
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, (d, w) ->
                         toast(getString(R.string.toast_failed, String.valueOf(cause.getMessage()))))
                 .setPositiveButton(R.string.ok, (d, w) -> {
                     String pw = et.getText().toString();
-                    startBusy();
+                    startBusy(getString(R.string.opening_entry, archive.getName()));
                     progress.setIndeterminate(false);
                     Privilege.pool().execute(() -> {
                         try {
                             int n = ArchiveEngine.extract(archive, dest, ow, pw, null, (pct, nm) ->
                                     runOnUiThread(() -> progress.setProgressCompat(pct, true)));
-                            com.zfile.app.index.Indexer.updatePath(dest.getAbsolutePath());
+                            Indexer.updatePath(dest.getAbsolutePath());
                             runOnUiThread(() -> {
                                 stopBusy();
                                 toast(getString(R.string.extracted, n, dest.getAbsolutePath()));
@@ -2379,8 +2242,8 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 ? ArchiveEngine.baseName(first)
                 : getString(R.string.compressed_name);
 
-        final android.widget.LinearLayout box = new android.widget.LinearLayout(this);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         box.setPadding(pad, dp(8), pad, 0);
 
@@ -2394,10 +2257,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         final String[] formats = hasDir
                 ? new String[]{"7z", "zip", "tar"}
                 : new String[]{"7z", "zip", "tar", "gz", "xz", "bz2"};
-        final android.widget.Spinner fmt = new android.widget.Spinner(this);
-        android.widget.ArrayAdapter<String> fa = new android.widget.ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, formats);
-        fmt.setAdapter(fa);
+        final Spinner fmt = new Spinner(this);
+        fmt.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, formats));
         String defaultFmt = Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip");
         for (int i = 0; i < formats.length; i++) {
             if (formats[i].equalsIgnoreCase(defaultFmt)) {
@@ -2418,21 +2280,41 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 defaultIndex = i;
             }
         }
-        final android.widget.Spinner lvl = new android.widget.Spinner(this);
-        android.widget.ArrayAdapter<String> la = new android.widget.ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, levelNames);
-        lvl.setAdapter(la);
+        final Spinner lvl = new Spinner(this);
+        lvl.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, levelNames));
         lvl.setSelection(defaultIndex);
-        box.addView(labelled(getString(R.string.compress_level), lvl));
+        final View lvlRow = labelled(getString(R.string.compress_level), lvl);
+        box.addView(lvlRow);
 
         final EditText pw = new EditText(this);
         pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         pw.setHint(R.string.password_optional);
         box.addView(pw);
 
-        final android.widget.CheckBox mhe = new android.widget.CheckBox(this);
+        final CheckBox mhe = new CheckBox(this);
         mhe.setText(R.string.encrypt_names);
         box.addView(mhe);
+
+        fmt.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view,
+                                       int pos, long id) {
+                String f = formats[pos];
+                boolean is7z = "7z".equals(f);
+                boolean isZip = "zip".equals(f);
+                mhe.setVisibility(is7z ? View.VISIBLE : View.GONE);
+                if (!is7z) {
+                    mhe.setChecked(false);
+                }
+                pw.setVisibility((is7z || isZip) ? View.VISIBLE : View.GONE);
+                lvlRow.setVisibility((is7z || isZip) ? View.VISIBLE : View.GONE);
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.menu_compress)
@@ -2454,15 +2336,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
                 .show();
     }
 
-    private android.view.View labelled(String label, android.view.View child) {
-        android.widget.LinearLayout row = new android.widget.LinearLayout(this);
-        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+    private View labelled(String label, View child) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(0, dp(10), 0, 0);
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(12);
-        tv.setTextColor(com.google.android.material.color.MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setTextColor(UiStyle.onSurfaceVariant(this));
         row.addView(tv);
         row.addView(child);
         return row;
@@ -2473,17 +2354,14 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         if (paths.isEmpty()) {
             return;
         }
-        final File targetDir = currentDir != null
-                ? currentDir : new File(paths.get(0)).getParentFile();
+        final File targetDir = state.isDir()
+                ? currentDirFile() : new File(paths.get(0)).getParentFile();
         if (targetDir == null) {
             return;
         }
-        String name = baseName;
-        if (name.isEmpty()) {
-            name = getString(R.string.compressed_name);
-        }
+        String name = baseName.isEmpty() ? getString(R.string.compressed_name) : baseName;
         for (String ext : new String[]{".7z", ".zip", ".tar", ".gz", ".xz", ".bz2"}) {
-            if (name.toLowerCase(java.util.Locale.ROOT).endsWith(ext)) {
+            if (name.toLowerCase(Locale.ROOT).endsWith(ext)) {
                 name = name.substring(0, name.length() - ext.length());
             }
         }
@@ -2492,27 +2370,23 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             toast(getString(R.string.toast_failed, getString(R.string.file_exists)));
             return;
         }
-        startBusy();
+        startBusy(getString(R.string.menu_compress) + "…");
         exitSelection();
         progress.setIndeterminate(false);
         final List<File> files = new ArrayList<>();
         for (String p : paths) {
             files.add(new File(p));
         }
-        final String fmt = format;
-        final int lv = level;
-        final String pwd = password;
-        final boolean mhe = encryptNames;
         Privilege.pool().execute(() -> {
             try {
                 ArchiveEngine.Progress cb = (pct, nm) ->
                         runOnUiThread(() -> progress.setProgressCompat(pct, true));
-                ArchiveEngine.createArchive(files, out, fmt, lv, pwd, mhe, cb);
-                com.zfile.app.index.Indexer.updatePath(out.getAbsolutePath());
+                ArchiveEngine.createArchive(files, out, format, level, password, encryptNames, cb);
+                Indexer.updatePath(out.getAbsolutePath());
                 if (Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false)) {
                     for (File src : files) {
                         if (Fs.delete(src)) {
-                            com.zfile.app.index.Indexer.forgetTree(src.getAbsolutePath());
+                            Indexer.forgetTree(src.getAbsolutePath());
                         }
                     }
                 }
@@ -2536,6 +2410,9 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
     }
 
     private String displayName(File dir) {
+        if (dir == null) {
+            return getString(R.string.home);
+        }
         String p = dir.getAbsolutePath();
         if (p.startsWith("/storage/emulated/") && p.indexOf('/', "/storage/emulated/".length()) < 0) {
             return getString(R.string.internal_storage);
@@ -2546,13 +2423,27 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
 
     private void showInfo(FileItem item) {
         File f = new File(item.path);
-        String base = f.getAbsolutePath()
-                + "\n\n" + (item.dir ? "-" : Formatter.formatFileSize(this, item.size))
-                + "\n" + android.text.format.DateFormat.format("yyyy-MM-dd HH:mm:ss", item.modified)
-                + "\nread=" + f.canRead() + " write=" + f.canWrite() + " exec=" + f.canExecute();
+        String perm = (f.canRead() ? "r" : "-")
+                + (f.canWrite() ? "w" : "-")
+                + (f.canExecute() ? "x" : "-");
+        String base = getString(R.string.info_path, f.getAbsolutePath())
+                + "\n" + getString(R.string.info_size,
+                item.dir ? "-" : Formatter.formatFileSize(this, item.size))
+                + "\n" + getString(R.string.info_modified,
+                DateFormat.format("yyyy-MM-dd HH:mm:ss", item.modified))
+                + "\n" + getString(R.string.info_perm, perm);
         androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(this)
                 .setTitle(item.name)
                 .setMessage(base + (item.dir ? "\n\n" + getString(R.string.calc_size) : ""))
+                .setNeutralButton(R.string.copy_path, (d, w) -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                "path", f.getAbsolutePath()));
+                        toast(getString(R.string.path_copied));
+                    }
+                })
                 .setPositiveButton(R.string.ok, null)
                 .show();
         if (item.dir) {
@@ -2577,11 +2468,7 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
         }
         long total = 0;
         for (FileItem i : Fs.list(f, true)) {
-            if (i.dir) {
-                total += dirSize(new File(i.path), depth + 1);
-            } else {
-                total += i.size;
-            }
+            total += i.dir ? dirSize(new File(i.path), depth + 1) : i.size;
         }
         return total;
     }
@@ -2630,11 +2517,11 @@ public class MainActivity extends AppCompatActivity implements FileAdapter.Liste
             exitSelection();
             return;
         }
-        if (bucketKind != null) {
+        if (state.isBucket()) {
             showRoots();
             return;
         }
-        if (currentDir != null) {
+        if (state.isDir()) {
             navigateUp();
             return;
         }

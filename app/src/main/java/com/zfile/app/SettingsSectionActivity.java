@@ -1,30 +1,51 @@
 package com.zfile.app;
 
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.Settings;
+import android.text.InputType;
+import android.text.format.Formatter;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.graphics.Insets;
 import androidx.core.os.LocaleListCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.zfile.app.index.FileIndex;
+import com.zfile.app.index.IndexService;
+import com.zfile.app.index.IndexWatcher;
+import com.zfile.app.index.Indexer;
+import com.zfile.app.media.Thumbs;
 import com.zfile.app.shell.Privilege;
 import com.zfile.app.shell.ShizukuBinderState;
 import com.zfile.app.shell.ShizukuShell;
+import com.zfile.app.ui.UiStyle;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Partitioned settings page using M3 Expressive grouped cards and MaterialSwitch toggles.
+ */
 public class SettingsSectionActivity extends AppCompatActivity {
 
     public static final String EXTRA_SECTION = "section";
@@ -39,11 +60,34 @@ public class SettingsSectionActivity extends AppCompatActivity {
     private static final int REQ_SHIZUKU = 4301;
 
     private int section;
-
     private LinearLayout container;
     private long cachedThumbBytes = -1;
     private boolean thumbBytesLoading;
     private final Runnable indexRefresh = this::refreshIndex;
+
+    private static final class RowSpec {
+        final String title;
+        final String value;
+        final boolean isSwitch;
+        final boolean checked;
+        final View.OnClickListener click;
+
+        RowSpec(String title, String value, View.OnClickListener click) {
+            this.title = title;
+            this.value = value;
+            this.isSwitch = false;
+            this.checked = false;
+            this.click = click;
+        }
+
+        RowSpec(String title, boolean checked, View.OnClickListener click) {
+            this.title = title;
+            this.value = "";
+            this.isSwitch = true;
+            this.checked = checked;
+            this.click = click;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -56,26 +100,17 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 : getIntent().getIntExtra(EXTRA_SECTION, SECTION_UI);
         toolbar.setTitle(titleOf(section));
         toolbar.setNavigationOnClickListener(v -> finish());
-        toolbar.inflateMenu(R.menu.settings);
-        toolbar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.action_reset) {
-                askReset();
-                return true;
-            }
-            return false;
-        });
         container = findViewById(R.id.container);
 
         View root = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            androidx.core.graphics.Insets b = insets.getInsets(
+            Insets b = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(b.left, b.top, b.right, b.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
 
         App.applySystemBarAppearance(this);
-
         build();
     }
 
@@ -111,7 +146,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
         }
         thumbBytesLoading = true;
         Privilege.pool().execute(() -> {
-            long bytes = com.zfile.app.media.Thumbs.diskBytes();
+            long bytes = Thumbs.diskBytes();
             runOnUiThread(() -> {
                 thumbBytesLoading = false;
                 cachedThumbBytes = bytes;
@@ -122,204 +157,242 @@ public class SettingsSectionActivity extends AppCompatActivity {
         });
     }
 
-    private void askReset() {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reset_defaults)
-                .setMessage(R.string.reset_confirm)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.reset_defaults, (d, w) -> {
-                    Prefs.resetAll();
-                    if (App.get() != null) {
-                        App.get().applyTheme();
-                    }
-                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList());
-                    android.widget.Toast.makeText(this, R.string.reset_done,
-                            android.widget.Toast.LENGTH_SHORT).show();
-                    recreate();
-                })
-                .show();
-    }
     private void build() {
         container.removeCallbacks(indexRefresh);
         container.removeAllViews();
 
+        List<RowSpec> rows = new ArrayList<>();
         switch (section) {
             case SECTION_UI:
-        // ---------------------------------------------------------- interface
-        addRow(getString(R.string.setting_theme), themeLabel(), v -> pickTheme());
-        addRow(getString(R.string.setting_language), langLabel(), v -> pickLanguage());
-        addRow(getString(R.string.setting_folder_style), folderStyleLabel(),
-                v -> pickFolderStyle());
-        addRow(getString(R.string.setting_font_scale), fontScaleLabel(),
-                v -> pickFontScale());
-        addRow(getString(R.string.setting_item_size), itemSizeLabel(),
-                v -> pickItemSize());
-        addRow(getString(R.string.setting_show_fab),
-                Prefs.getBool(Prefs.KEY_SHOW_FAB, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_FAB,
-                            !Prefs.getBool(Prefs.KEY_SHOW_FAB, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_dynamic_color),
-                Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
-                            !Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true));
-                    toast(getString(R.string.setting_dynamic_color));
-                    recreate();
-                });
-
-                break;
-            case SECTION_FILES:
-        // ---------------------------------------------------------- files
-        addRow(getString(R.string.setting_view), viewLabel(), v -> pickViewMode());
-        addRow(getString(R.string.setting_sort), sortLabel(), v -> pickSort());
-        addRow(getString(R.string.setting_sort_desc),
-                Prefs.getBool(Prefs.KEY_SORT_DESC, false) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SORT_DESC,
-                            !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
-                    build();
-                });
-        addRow(getString(R.string.setting_show_hidden),
-                Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_HIDDEN,
-                            !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
-                    build();
-                });
-        addRow(getString(R.string.setting_thumbnails),
-                Prefs.getBool(Prefs.KEY_THUMBS, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_THUMBS, !Prefs.getBool(Prefs.KEY_THUMBS, true));
-                    com.zfile.app.media.Thumbs.clear();
-                    build();
-                });
-        addRow(getString(R.string.setting_chip),
-                Prefs.getBool(Prefs.KEY_SHOW_CHIP, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_CHIP,
-                            !Prefs.getBool(Prefs.KEY_SHOW_CHIP, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_show_count),
-                Prefs.getBool(Prefs.KEY_SHOW_COUNT, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_COUNT,
-                            !Prefs.getBool(Prefs.KEY_SHOW_COUNT, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_show_date),
-                Prefs.getBool(Prefs.KEY_SHOW_DATE, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_DATE,
-                            !Prefs.getBool(Prefs.KEY_SHOW_DATE, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_thumb_cache), thumbCacheLabel(), v -> {
-            com.zfile.app.media.Thumbs.clear();
-            cachedThumbBytes = 0;
-            toast(getString(R.string.thumb_cache_cleared));
-            build();
-        });
-        addRow(getString(R.string.setting_pdf_thumbs),
-                Prefs.getBool(Prefs.KEY_PDF_THUMBS, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_PDF_THUMBS,
-                            !Prefs.getBool(Prefs.KEY_PDF_THUMBS, true));
-                    com.zfile.app.media.Thumbs.clear();
-                    build();
-                });
-        addRow(getString(R.string.setting_show_size),
-                Prefs.getBool(Prefs.KEY_SHOW_SIZE, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_SHOW_SIZE,
-                            !Prefs.getBool(Prefs.KEY_SHOW_SIZE, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_clip_expand),
-                String.valueOf(Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5)),
-                v -> pickClipExpand());
-
-                break;
-            case SECTION_PERMISSIONS:
-        // ---------------------------------------------------------- permissions
-        addRow(getString(R.string.all_files_title),
-                App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles());
-        addRow(getString(R.string.setting_privilege), privilegeLabel(),
-                v -> pickPrivilege());
-        addRow(getString(R.string.menu_privilege), privilegeState(),
-                v -> refreshPrivilege());
-        if (Privilege.mode() == Privilege.MODE_SHIZUKU) {
-            addRow(getString(R.string.privilege_grant), "", v -> {
-                if (!ShizukuShell.ping()) {
-                    toast(getString(R.string.privilege_state_shizuku_no_binder));
-                    return;
+                rows.add(new RowSpec(getString(R.string.setting_theme), themeLabel(), v -> pickTheme()));
+                rows.add(new RowSpec(getString(R.string.setting_language), langLabel(), v -> pickLanguage()));
+                rows.add(new RowSpec(getString(R.string.setting_folder_style), folderStyleLabel(),
+                        v -> pickFolderStyle()));
+                rows.add(new RowSpec(getString(R.string.setting_font_scale), fontScaleLabel(),
+                        v -> pickFontScale()));
+                rows.add(new RowSpec(getString(R.string.setting_item_size), itemSizeLabel(),
+                        v -> pickItemSize()));
+                rows.add(new RowSpec(getString(R.string.setting_show_fab),
+                        Prefs.getBool(Prefs.KEY_SHOW_FAB, true), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_FAB,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_FAB, true));
+                            build();
+                        }));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    rows.add(new RowSpec(getString(R.string.setting_dynamic_color),
+                            Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true), v -> {
+                                Prefs.putBool(Prefs.KEY_DYNAMIC_COLOR,
+                                        !Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true));
+                                recreate();
+                            }));
                 }
-                ShizukuShell.request(REQ_SHIZUKU);
-                toast(getString(R.string.privilege_grant));
-            });
-        }
-
                 break;
+
+            case SECTION_FILES:
+                rows.add(new RowSpec(getString(R.string.setting_view), viewLabel(), v -> pickViewMode()));
+                rows.add(new RowSpec(getString(R.string.setting_sort), sortLabel(), v -> pickSort()));
+                rows.add(new RowSpec(getString(R.string.setting_sort_desc),
+                        Prefs.getBool(Prefs.KEY_SORT_DESC, false), v -> {
+                            Prefs.putBool(Prefs.KEY_SORT_DESC,
+                                    !Prefs.getBool(Prefs.KEY_SORT_DESC, false));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_show_hidden),
+                        Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_HIDDEN,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_HIDDEN, false));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_thumbnails),
+                        Prefs.getBool(Prefs.KEY_THUMBS, true), v -> {
+                            Prefs.putBool(Prefs.KEY_THUMBS,
+                                    !Prefs.getBool(Prefs.KEY_THUMBS, true));
+                            Thumbs.clear();
+                            cachedThumbBytes = 0;
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_pdf_thumbs),
+                        Prefs.getBool(Prefs.KEY_PDF_THUMBS, true), v -> {
+                            Prefs.putBool(Prefs.KEY_PDF_THUMBS,
+                                    !Prefs.getBool(Prefs.KEY_PDF_THUMBS, true));
+                            Thumbs.clear();
+                            cachedThumbBytes = 0;
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_thumb_cache),
+                        thumbCacheLabel(), v -> {
+                            Thumbs.clear();
+                            cachedThumbBytes = 0;
+                            toast(getString(R.string.thumb_cache_cleared));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_chip),
+                        Prefs.getBool(Prefs.KEY_SHOW_CHIP, true), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_CHIP,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_CHIP, true));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_show_count),
+                        Prefs.getBool(Prefs.KEY_SHOW_COUNT, true), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_COUNT,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_COUNT, true));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_show_date),
+                        Prefs.getBool(Prefs.KEY_SHOW_DATE, true), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_DATE,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_DATE, true));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_show_size),
+                        Prefs.getBool(Prefs.KEY_SHOW_SIZE, true), v -> {
+                            Prefs.putBool(Prefs.KEY_SHOW_SIZE,
+                                    !Prefs.getBool(Prefs.KEY_SHOW_SIZE, true));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_clip_expand),
+                        String.valueOf(Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5)),
+                        v -> pickClipExpand()));
+                break;
+
+            case SECTION_PERMISSIONS:
+                rows.add(new RowSpec(getString(R.string.all_files_title),
+                        App.hasAllFilesAccess(this) ? "OK" : "—", v -> openAllFiles()));
+                rows.add(new RowSpec(getString(R.string.setting_privilege), privilegeLabel(),
+                        v -> pickPrivilege()));
+                rows.add(new RowSpec(getString(R.string.menu_privilege), privilegeState(),
+                        v -> refreshPrivilege()));
+                if (Privilege.mode() == Privilege.MODE_SHIZUKU) {
+                    rows.add(new RowSpec(getString(R.string.privilege_grant), "", v -> {
+                        if (!ShizukuShell.ping()) {
+                            toast(getString(R.string.privilege_state_shizuku_no_binder));
+                            return;
+                        }
+                        ShizukuShell.request(REQ_SHIZUKU);
+                        toast(getString(R.string.privilege_grant));
+                    }));
+                }
+                break;
+
             case SECTION_GENERAL:
-                addRow(getString(R.string.setting_home_dir), homeDirLabel(),
-                        v -> pickHomeDir());
-                addRow(getString(R.string.setting_pull_refresh),
-                        Prefs.getBool(Prefs.KEY_PULL_REFRESH, true) ? "ON" : "OFF", v -> {
+                rows.add(new RowSpec(getString(R.string.setting_home_dir), homeDirLabel(),
+                        v -> pickHomeDir()));
+                rows.add(new RowSpec(getString(R.string.setting_pull_refresh),
+                        Prefs.getBool(Prefs.KEY_PULL_REFRESH, true), v -> {
                             Prefs.putBool(Prefs.KEY_PULL_REFRESH,
                                     !Prefs.getBool(Prefs.KEY_PULL_REFRESH, true));
                             build();
-                        });
-                addRow(getString(R.string.setting_confirm_overwrite),
-                        Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true) ? "ON" : "OFF", v -> {
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_confirm_overwrite),
+                        Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true), v -> {
                             Prefs.putBool(Prefs.KEY_CONFIRM_OVERWRITE,
                                     !Prefs.getBool(Prefs.KEY_CONFIRM_OVERWRITE, true));
                             build();
-                        });
-                addRow(getString(R.string.setting_delete_after_compress),
-                        Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false) ? "ON" : "OFF",
-                        v -> {
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_delete_after_compress),
+                        Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false), v -> {
                             Prefs.putBool(Prefs.KEY_DELETE_AFTER_COMPRESS,
                                     !Prefs.getBool(Prefs.KEY_DELETE_AFTER_COMPRESS, false));
                             build();
-                        });
+                        }));
                 break;
+
             case SECTION_ARCHIVE:
-                addRow(getString(R.string.setting_default_format),
-                        Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(
-                                java.util.Locale.ROOT),
-                        v -> pickDefaultFormat());
-                addRow(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
-                        v -> pickZipConfirm());
-                addRow(getString(R.string.setting_7z_solid),
-                        Prefs.getBool(Prefs.KEY_7Z_SOLID, true) ? "ON" : "OFF", v -> {
+                rows.add(new RowSpec(getString(R.string.setting_default_format),
+                        Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(Locale.ROOT),
+                        v -> pickDefaultFormat()));
+                rows.add(new RowSpec(getString(R.string.setting_zip_confirm), zipConfirmLabel(),
+                        v -> pickZipConfirm()));
+                rows.add(new RowSpec(getString(R.string.setting_7z_solid),
+                        Prefs.getBool(Prefs.KEY_7Z_SOLID, true), v -> {
                             Prefs.putBool(Prefs.KEY_7Z_SOLID,
                                     !Prefs.getBool(Prefs.KEY_7Z_SOLID, true));
                             build();
-                        });
-                addRow(getString(R.string.setting_compress_level), levelLabel(),
-                        v -> pickLevel());
-                addRow(getString(R.string.setting_7z_dict), dictLabel(),
-                        v -> pickDict());
-                addRow(getString(R.string.setting_7z_threads), threadsLabel(),
-                        v -> pickThreads());
+                        }));
+                rows.add(new RowSpec(getString(R.string.setting_compress_level), levelLabel(),
+                        v -> pickLevel()));
+                rows.add(new RowSpec(getString(R.string.setting_7z_dict), dictLabel(),
+                        v -> pickDict()));
+                rows.add(new RowSpec(getString(R.string.setting_7z_threads), threadsLabel(),
+                        v -> pickThreads()));
                 break;
-            default:
-        // ---------------------------------------------------------- index
-        addRow(getString(R.string.setting_index), indexLabel(), v -> askBuildIndex());
-        addRow(getString(R.string.index_last_built), indexAge(), v -> build());
-        addRow(getString(R.string.index_rescan), "", v -> rescanIndex());
-        addRow(getString(R.string.index_rebuild), "", v -> buildIndex());
-        addRow(getString(R.string.setting_index_delete), "", v -> askDeleteIndex());
-        addRow(getString(R.string.setting_index_all),
-                Prefs.getBool(Prefs.KEY_INDEX_ALL, true) ? "ON" : "OFF", v -> {
-                    Prefs.putBool(Prefs.KEY_INDEX_ALL,
-                            !Prefs.getBool(Prefs.KEY_INDEX_ALL, true));
-                    build();
-                });
-        addRow(getString(R.string.setting_index_enabled),
-                Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true) ? "ON" : "OFF",
-                v -> toggleIndexSwitch());
-        addRow(getString(R.string.setting_index_interval), intervalLabel(),
-                v -> pickIndexInterval());
 
+            default:
+                rows.add(new RowSpec(getString(R.string.setting_index_enabled),
+                        Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true), v -> toggleIndexSwitch()));
+                rows.add(new RowSpec(getString(R.string.setting_index), indexLabel(),
+                        v -> askBuildIndex()));
+                rows.add(new RowSpec(getString(R.string.index_last_built), indexAge(),
+                        v -> build()));
+                rows.add(new RowSpec(getString(R.string.setting_index_interval), intervalLabel(),
+                        v -> pickIndexInterval()));
+                rows.add(new RowSpec(getString(R.string.setting_index_all),
+                        Prefs.getBool(Prefs.KEY_INDEX_ALL, true), v -> {
+                            Prefs.putBool(Prefs.KEY_INDEX_ALL,
+                                    !Prefs.getBool(Prefs.KEY_INDEX_ALL, true));
+                            build();
+                        }));
+                rows.add(new RowSpec(getString(R.string.index_rescan), "", v -> rescanIndex()));
+                rows.add(new RowSpec(getString(R.string.index_rebuild), "", v -> buildIndex()));
+                rows.add(new RowSpec(getString(R.string.setting_index_delete), "",
+                        v -> askDeleteIndex()));
                 break;
         }
-        if (section == SECTION_INDEX && com.zfile.app.index.Indexer.isRunning()) {
+
+        for (int i = 0; i < rows.size(); i++) {
+            addRowCard(rows.get(i), i, rows.size());
+        }
+
+        if (section == SECTION_INDEX && Indexer.isRunning()) {
             container.postDelayed(indexRefresh, 800);
         }
+    }
+
+    private void addRowCard(RowSpec spec, int index, int total) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiStyle.dp(this, 60));
+        row.setPadding(UiStyle.dp(this, 18), UiStyle.dp(this, 12),
+                UiStyle.dp(this, 16), UiStyle.dp(this, 12));
+        row.setBackground(UiStyle.segmentedCardBg(this, index, total, 22, 4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = index < total - 1 ? UiStyle.dp(this, 2) : 0;
+        row.setLayoutParams(lp);
+
+        TextView t = new TextView(this);
+        t.setText(spec.title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTextColor(UiStyle.onSurface(this));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.setMarginEnd(UiStyle.dp(this, 12));
+        row.addView(t, tlp);
+
+        if (spec.isSwitch) {
+            MaterialSwitch sw = new MaterialSwitch(this);
+            sw.setChecked(spec.checked);
+            sw.setClickable(false);
+            sw.setFocusable(false);
+            row.addView(sw);
+        } else if (spec.value != null && !spec.value.isEmpty()) {
+            TextView pill = new TextView(this);
+            pill.setText(spec.value);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pill.setTextColor(UiStyle.onSecondaryContainer(this));
+            pill.setBackground(UiStyle.roundRect(
+                    UiStyle.surfaceContainerHigh(this), UiStyle.dp(this, 12)));
+            pill.setPadding(UiStyle.dp(this, 12), UiStyle.dp(this, 5),
+                    UiStyle.dp(this, 12), UiStyle.dp(this, 5));
+            pill.setMaxLines(1);
+            row.addView(pill);
+        }
+
+        row.setOnClickListener(spec.click);
+        container.addView(row);
     }
 
     private void refreshIndex() {
@@ -331,10 +404,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
 
     private void pickClipExpand() {
         final int[] values = {3, 5, 10, 20};
-        String[] labels = new String[values.length];
-        for (int i = 0; i < values.length; i++) {
-            labels[i] = String.valueOf(values[i]);
-        }
+        String[] labels = {"3", "5", "10", "20"};
         int current = Prefs.getInt(Prefs.KEY_CLIP_EXPAND, 5);
         int checked = 1;
         for (int i = 0; i < values.length; i++) {
@@ -389,6 +459,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private String itemSizeLabel() {
         switch (Prefs.getInt(Prefs.KEY_ITEM_SIZE, 1)) {
             case 0:
@@ -420,8 +491,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
 
     private void pickDict() {
         final int[] values = {0, 16, 32, 64, 128};
-        String[] labels = {getString(R.string.dict_auto), "16 MB", "32 MB", "64 MB",
-                "128 MB"};
+        String[] labels = {getString(R.string.dict_auto), "16 MB", "32 MB", "64 MB", "128 MB"};
         int current = Prefs.getInt(Prefs.KEY_7Z_DICT, 0);
         int checked = 0;
         for (int i = 0; i < values.length; i++) {
@@ -463,6 +533,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private String levelLabel() {
         int level = Prefs.getInt(Prefs.KEY_COMPRESS_LEVEL, 5);
         if (level <= 0) {
@@ -497,12 +568,14 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private String thumbCacheLabel() {
         if (cachedThumbBytes < 0) {
             return "…";
         }
-        return android.text.format.Formatter.formatShortFileSize(this, cachedThumbBytes);
+        return Formatter.formatShortFileSize(this, cachedThumbBytes);
     }
+
     private String fontScaleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FONT_SCALE, 1)) {
             case 0:
@@ -533,23 +606,22 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private void pickHomeDir() {
-        android.widget.EditText et = new android.widget.EditText(this);
-        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
         String current = Prefs.getString(Prefs.KEY_HOME_DIR, "");
         et.setText(current.isEmpty()
-                ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath()
-                : current);
+                ? Environment.getExternalStorageDirectory().getAbsolutePath() : current);
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.setting_home_dir)
-                .setView(et)
+                .setView(UiStyle.dialogInput(this, et))
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.ok, (d, w) -> {
-                    String p = et.getText().toString().trim();
-                    Prefs.putString(Prefs.KEY_HOME_DIR, p);
+                    Prefs.putString(Prefs.KEY_HOME_DIR, et.getText().toString().trim());
                     build();
                 })
                 .show();
     }
+
     private String viewLabel() {
         switch (Prefs.getInt(Prefs.KEY_VIEW_MODE, 0)) {
             case 1:
@@ -600,6 +672,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private String titleOf(int s) {
         switch (s) {
             case SECTION_FILES:
@@ -615,60 +688,6 @@ public class SettingsSectionActivity extends AppCompatActivity {
             default:
                 return getString(R.string.section_ui);
         }
-    }
-
-    private void addSection(Integer titleRes) {
-        if (titleRes == null) {
-            View spacer = new View(this);
-            spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(12)));
-            container.addView(spacer);
-            return;
-        }
-        addSection(getString(titleRes));
-    }
-
-    private void addSection(String title) {
-        if (title == null) {
-            View spacer = new View(this);
-            spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(12)));
-            container.addView(spacer);
-            return;
-        }
-        TextView tv = new TextView(this);
-        tv.setText(title);
-        tv.setTextSize(12);
-        tv.setPadding(dp(20), dp(18), dp(20), dp(6));
-        tv.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
-        container.addView(tv);
-    }
-
-    private void addRow(String title, String value, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(14), dp(20), dp(14));
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
-
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(16);
-        t.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        t.setLayoutParams(lp);
-        row.addView(t);
-
-        if (!value.isEmpty()) {
-            TextView v = new TextView(this);
-            v.setText(value);
-            v.setTextSize(13);
-            v.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
-            row.addView(v);
-        }
-        row.setOnClickListener(click);
-        container.addView(row);
     }
 
     private String themeLabel() {
@@ -724,7 +743,6 @@ public class SettingsSectionActivity extends AppCompatActivity {
         }
     }
 
-    /** Off deletes the index; on asks whether to build right away. */
     private void toggleIndexSwitch() {
         boolean on = Prefs.getBool(Prefs.KEY_INDEX_ENABLED, true);
         if (on) {
@@ -734,8 +752,8 @@ public class SettingsSectionActivity extends AppCompatActivity {
                     .setNegativeButton(R.string.cancel, null)
                     .setPositiveButton(R.string.ok, (d, w) -> {
                         Prefs.putBool(Prefs.KEY_INDEX_ENABLED, false);
-                        com.zfile.app.index.IndexWatcher.stop();
-                        com.zfile.app.index.Indexer.deleteIndex();
+                        IndexWatcher.stop();
+                        Indexer.deleteIndex();
                         toast(getString(R.string.index_deleted));
                         build();
                     })
@@ -743,7 +761,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
             return;
         }
         Prefs.putBool(Prefs.KEY_INDEX_ENABLED, true);
-        com.zfile.app.index.IndexWatcher.start();
+        IndexWatcher.start();
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.index_on_title)
                 .setMessage(R.string.index_on_msg)
@@ -794,13 +812,14 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private void askDeleteIndex() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.setting_index_delete)
                 .setMessage(indexLabel())
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.setting_index_delete, (d, w) -> {
-                    com.zfile.app.index.Indexer.deleteIndex();
+                    Indexer.deleteIndex();
                     toast(getString(R.string.index_deleted));
                     build();
                 })
@@ -808,32 +827,31 @@ public class SettingsSectionActivity extends AppCompatActivity {
     }
 
     private String indexLabel() {
-        long n = com.zfile.app.index.Indexer.rows();
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        long n = Indexer.rows();
+        if (Indexer.isRunning()) {
             return getString(R.string.index_running);
         }
-        if (n == 0 || com.zfile.app.index.Indexer.indexedAt() == 0) {
+        if (n == 0 || Indexer.indexedAt() == 0) {
             return getString(R.string.index_incomplete);
         }
-        String size = android.text.format.Formatter.formatShortFileSize(this,
-                com.zfile.app.index.FileIndex.cachedBytes());
+        String size = Formatter.formatShortFileSize(this, FileIndex.cachedBytes());
         return getString(R.string.index_size,
                 getString(R.string.items_count, (int) Math.min(n, Integer.MAX_VALUE)), size);
     }
 
     private String indexAge() {
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        if (Indexer.isRunning()) {
             return getString(R.string.index_running);
         }
-        return com.zfile.app.SearchActivity.ageLabel(this);
+        return SearchActivity.ageLabel(this);
     }
 
     private void askBuildIndex() {
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        if (Indexer.isRunning()) {
             toast(getString(R.string.index_running));
             return;
         }
-        long n = com.zfile.app.index.Indexer.rows();
+        long n = Indexer.rows();
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.setting_index)
                 .setMessage(indexLabel())
@@ -848,11 +866,11 @@ public class SettingsSectionActivity extends AppCompatActivity {
             toast(getString(R.string.index_disabled_hint));
             return;
         }
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        if (Indexer.isRunning()) {
             toast(getString(R.string.index_busy));
             return;
         }
-        com.zfile.app.index.IndexService.startRebuild(this);
+        IndexService.startRebuild(this);
         toast(getString(R.string.index_running));
         build();
     }
@@ -862,14 +880,15 @@ public class SettingsSectionActivity extends AppCompatActivity {
             toast(getString(R.string.index_disabled_hint));
             return;
         }
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        if (Indexer.isRunning()) {
             toast(getString(R.string.index_busy));
             return;
         }
-        com.zfile.app.index.IndexService.startRescan(this);
+        IndexService.startRescan(this);
         toast(getString(R.string.index_running));
         build();
     }
+
     private String folderStyleLabel() {
         switch (Prefs.getInt(Prefs.KEY_FOLDER_STYLE, 0)) {
             case 1:
@@ -894,6 +913,7 @@ public class SettingsSectionActivity extends AppCompatActivity {
                 })
                 .show();
     }
+
     private void pickTheme() {
         String[] opts = {getString(R.string.theme_system), getString(R.string.theme_light),
                 getString(R.string.theme_dark)};
@@ -967,10 +987,6 @@ public class SettingsSectionActivity extends AppCompatActivity {
         } catch (Throwable t) {
             startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
         }
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
     }
 
     private void toast(String s) {

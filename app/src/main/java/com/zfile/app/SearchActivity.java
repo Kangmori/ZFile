@@ -114,6 +114,11 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
             engine = Prefs.getInt(Prefs.KEY_SEARCH_ENGINE, ENGINE_INDEX);
         }
 
+        View searchBar = findViewById(R.id.searchBar);
+        searchBar.setBackground(com.zfile.app.ui.UiStyle.roundRect(
+                com.zfile.app.ui.UiStyle.surfaceContainerHigh(this),
+                com.zfile.app.ui.UiStyle.dp(this, 26)));
+
         input = findViewById(R.id.input);
         RecyclerView list = findViewById(R.id.list);
         progress = findViewById(R.id.progress);
@@ -127,7 +132,9 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         list.setAdapter(adapter);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
-        findViewById(R.id.btnClear).setOnClickListener(v -> input.setText(""));
+        final View btnClear = findViewById(R.id.btnClear);
+        btnClear.setVisibility(View.GONE);
+        btnClear.setOnClickListener(v -> input.setText(""));
 
         View rootView = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
@@ -157,9 +164,24 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
             @Override
             public void afterTextChanged(Editable s) {
+                btnClear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
                 handler.removeCallbacks(debounce);
                 handler.postDelayed(debounce, 200);
             }
+        });
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                handler.removeCallbacks(debounce);
+                start(input.getText().toString().trim());
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager)
+                                getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+                }
+                return true;
+            }
+            return false;
         });
         status.setText(engine == ENGINE_INDEX
                 ? ageLabel(this) + "  ·  " + root.getAbsolutePath()
@@ -193,22 +215,27 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
 
     private void addChip(String label, final int filter) {
         float d = getResources().getDisplayMetrics().density;
-        boolean active = filter == -1 ? true : filters.contains(filter);
+        boolean active = filter == -1 || filters.contains(filter);
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setPadding((int) (d * 12), (int) (d * 6), (int) (d * 12), (int) (d * 6));
-        android.graphics.drawable.GradientDrawable bg =
-                new android.graphics.drawable.GradientDrawable();
-        int primary = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorPrimary, 0xFF6B2FD6);
-        int inactiveText = MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF7A7A7A);
-        bg.setCornerRadius(d * 16);
-        bg.setStroke((int) (d * 1.2), active ? primary : inactiveText);
-        bg.setColor(active ? ((primary & 0x00FFFFFF) | 0x22000000) : 0x00000000);
-        tv.setBackground(bg);
-        tv.setTextColor(active ? primary : inactiveText);
+        tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(android.graphics.Typeface.create(
+                active ? "sans-serif-medium" : "sans-serif",
+                android.graphics.Typeface.NORMAL));
+        tv.setPadding((int) (d * 14), (int) (d * 7), (int) (d * 14), (int) (d * 7));
+        if (active) {
+            tv.setBackground(com.zfile.app.ui.UiStyle.ripple(this,
+                    com.zfile.app.ui.UiStyle.secondaryContainer(this), 14));
+            tv.setTextColor(com.zfile.app.ui.UiStyle.onSecondaryContainer(this));
+        } else {
+            android.graphics.drawable.GradientDrawable bg =
+                    com.zfile.app.ui.UiStyle.roundRectStroke(
+                            com.zfile.app.ui.UiStyle.surfaceContainerLow(this),
+                            com.zfile.app.ui.UiStyle.outlineVariant(this),
+                            d, d * 14);
+            tv.setBackground(bg);
+            tv.setTextColor(com.zfile.app.ui.UiStyle.onSurfaceVariant(this));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = (int) (d * 8);
@@ -519,19 +546,42 @@ public class SearchActivity extends AppCompatActivity implements FileAdapter.Lis
         com.zfile.app.open.OpenHelper.open(this, item.path, item.name);
     }
     @Override
-    /** Long press on a hit means "show me where this file lives". */
     public void onLongClick(FileItem item) {
+        com.zfile.app.ui.UiStyle.SheetHandle sh = com.zfile.app.ui.UiStyle.buildBottomSheet(
+                this, item.name, item.path);
         File parent = new File(item.path).getParentFile();
-        if (parent == null) {
-            Toast.makeText(this, item.path, Toast.LENGTH_SHORT).show();
-            return;
+        List<Object[]> actions = new ArrayList<>();
+        if (parent != null) {
+            actions.add(new Object[]{R.drawable.ic_folder, getString(R.string.menu_open_parent),
+                    (Runnable) () -> {
+                        Intent i = new Intent(this, MainActivity.class);
+                        i.putExtra("path", parent.getAbsolutePath());
+                        i.putExtra("reveal", item.path);
+                        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        startActivity(i);
+                        finish();
+                    }});
         }
-        Intent i = new Intent(this, MainActivity.class);
-        i.putExtra("path", parent.getAbsolutePath());
-        i.putExtra("reveal", item.path);
-        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        startActivity(i);
-        finish();
+        actions.add(new Object[]{R.drawable.ic_file, getString(R.string.menu_open_with),
+                (Runnable) () -> onClick(item)});
+        actions.add(new Object[]{R.drawable.ic_copy, getString(R.string.copy_path),
+                (Runnable) () -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("path", item.path));
+                        Toast.makeText(this, R.string.path_copied, Toast.LENGTH_SHORT).show();
+                    }
+                }});
+        for (int i = 0; i < actions.size(); i++) {
+            final Runnable r = (Runnable) actions.get(i)[2];
+            com.zfile.app.ui.UiStyle.addSheetRow(this, sh.body, i, actions.size(),
+                    (Integer) actions.get(i)[0], (String) actions.get(i)[1], null, () -> {
+                        sh.dialog.dismiss();
+                        r.run();
+                    });
+        }
+        sh.dialog.show();
     }
 
     @Override

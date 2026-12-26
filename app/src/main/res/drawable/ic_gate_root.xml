@@ -4,7 +4,7 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
-    android:tint="#FF7FC4D8">
+    android:tint="?attr/colorOnSecondaryContainer">
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M2,20h20v-4H2v4zM4,17h16V7H4v10zM2,4v4h20V4H2zM6,7h2v1H6V7zM6,13h2v1H6v-1zM6,19h2v-1H6v1z" />

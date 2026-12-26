@@ -4,24 +4,23 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center_horizontal"
-    android:background="?attr/selectableItemBackground"
-    android:paddingStart="6dp"
-    android:paddingEnd="6dp"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:layout_margin="5dp"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="12dp">
 
     <FrameLayout
         android:id="@+id/iconBox"
-        android:layout_width="match_parent"
-        android:layout_height="76dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
         android:clickable="true"
         android:focusable="true">
 
         <ImageView
             android:id="@+id/icon"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:layout_gravity="center"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_file"
@@ -29,13 +28,13 @@
 
         <TextView
             android:id="@+id/chip"
-            android:layout_width="56dp"
-            android:layout_height="26dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:layout_gravity="center"
             android:gravity="center"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -43,9 +42,10 @@
         android:id="@+id/name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="10dp"
         android:gravity="center"
-        android:textSize="12sp"
+        android:textSize="13sp"
+        android:fontFamily="sans-serif-medium"
         android:maxLines="2"
         android:ellipsize="middle"
         android:textColor="?attr/colorOnSurface" />
@@ -54,8 +54,9 @@
         android:id="@+id/detail"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
         android:gravity="center"
-        android:textSize="10sp"
+        android:textSize="11sp"
         android:maxLines="1"
         android:textColor="?attr/colorOnSurfaceVariant" />
 </LinearLayout>

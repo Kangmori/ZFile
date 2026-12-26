@@ -193,6 +193,13 @@ public class TextActivity extends AppCompatActivity {
         editor.setOnTouchListener((v, ev) -> handleEditorTouch(v, ev));
 
         findBar = findViewById(R.id.findBar);
+        findBar.setBackground(com.zfile.app.ui.UiStyle.roundRect(
+                com.zfile.app.ui.UiStyle.surfaceContainerHigh(this),
+                com.zfile.app.ui.UiStyle.dp(this, 18)));
+        btnWrap.setBackground(com.zfile.app.ui.UiStyle.ripple(this,
+                com.zfile.app.ui.UiStyle.secondaryContainer(this), 14));
+        findViewById(R.id.btnSave).setBackground(com.zfile.app.ui.UiStyle.ripple(this,
+                com.zfile.app.ui.UiStyle.primaryContainer(this), 14));
         findInput = findViewById(R.id.findInput);
         replaceInput = findViewById(R.id.replaceInput);
         findStatus = status;
@@ -574,6 +581,14 @@ public class TextActivity extends AppCompatActivity {
     }
 
     private void save() {
+        save(false);
+    }
+
+    private void saveAndFinish() {
+        save(true);
+    }
+
+    private void save(boolean finishOnSuccess) {
         if (locked) {
             toast(getString(R.string.editor_readonly));
             return;
@@ -581,6 +596,9 @@ public class TextActivity extends AppCompatActivity {
         final String text = editor.getText().toString();
         if (text.equals(loadedText)) {
             toast(getString(R.string.editor_unchanged));
+            if (finishOnSuccess) {
+                finish();
+            }
             return;
         }
         status.setText(R.string.editor_saving);
@@ -600,6 +618,9 @@ public class TextActivity extends AppCompatActivity {
                     com.zfile.app.index.Indexer.updatePath(path);
                     updateStatus();
                     toast(getString(R.string.editor_saved));
+                    if (finishOnSuccess) {
+                        finish();
+                    }
                 } else {
                     status.setText(getString(R.string.toast_failed, ferr));
                 }
@@ -984,6 +1005,7 @@ public class TextActivity extends AppCompatActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.editor_unsaved)
                 .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.editor_save_exit, (d, w) -> saveAndFinish())
                 .setPositiveButton(R.string.editor_discard, (d, w) -> finish())
                 .show();
     }
@@ -1009,6 +1031,10 @@ public class TextActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (findBar != null && findBar.getVisibility() == View.VISIBLE) {
+            toggleFindBar();
+            return;
+        }
         confirmExit();
     }
 

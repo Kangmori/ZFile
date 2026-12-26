@@ -119,10 +119,14 @@ public class App extends Application {
     /** Material You accent colouring, opt-out in settings. */
     void applyDynamicColor() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                    && Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                com.google.android.material.color.DynamicColorsOptions opts =
+                        new com.google.android.material.color.DynamicColorsOptions.Builder()
+                                .setPrecondition((activity, theme) ->
+                                        Prefs.getBool(Prefs.KEY_DYNAMIC_COLOR, true))
+                                .build();
                 com.google.android.material.color.DynamicColors
-                        .applyToActivitiesIfAvailable(this);
+                        .applyToActivitiesIfAvailable(this, opts);
             }
         } catch (Throwable t) {
             Log.w(TAG, "dynamic colour unavailable: " + t);

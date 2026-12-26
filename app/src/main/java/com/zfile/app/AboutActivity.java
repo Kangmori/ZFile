@@ -11,7 +11,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.android.material.appbar.MaterialToolbar;
 import com.zfile.app.archive.Native7z;
+import com.zfile.app.ui.UiStyle;
 
 public class AboutActivity extends AppCompatActivity {
 
@@ -22,6 +24,19 @@ public class AboutActivity extends AppCompatActivity {
         setContentView(R.layout.activity_about);
 
         App.applySystemBarAppearance(this);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+
+        View heroCard = findViewById(R.id.heroCard);
+        heroCard.setBackground(UiStyle.roundRect(
+                UiStyle.primaryContainer(this), UiStyle.dp(this, 28)));
+        View ossCard = findViewById(R.id.ossCard);
+        ossCard.setBackground(UiStyle.roundRect(
+                UiStyle.surfaceContainerLow(this), UiStyle.dp(this, 22)));
+        TextView versionView = findViewById(R.id.version);
+        versionView.setBackground(UiStyle.roundRect(
+                UiStyle.secondaryContainer(this), UiStyle.dp(this, 14)));
 
         View root = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -38,8 +53,7 @@ public class AboutActivity extends AppCompatActivity {
         } catch (Throwable ignored) {
         }
 
-        ((TextView) findViewById(R.id.version))
-                .setText(getString(R.string.about_version, version));
+        versionView.setText(getString(R.string.about_version, version));
         ((TextView) findViewById(R.id.intro)).setText(R.string.about_intro);
         ((TextView) findViewById(R.id.oss)).setText(R.string.about_oss_body);
 

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="zfile_selected">#FF2E4361</color>
+
+    <!-- Material 3 Dark fallback palette (overridden by Dynamic Color on Android 12+) -->
+    <color name="md_primary">#FFAAC7FF</color>
+    <color name="md_on_primary">#FF002F65</color>
+    <color name="md_primary_container">#FF0A458F</color>
+    <color name="md_on_primary_container">#FFD7E3FF</color>
+
+    <color name="md_secondary">#FFBBC7DB</color>
+    <color name="md_on_secondary">#FF253140</color>
+    <color name="md_secondary_container">#FF3B4858</color>
+    <color name="md_on_secondary_container">#FFD7E3F7</color>
+
+    <color name="md_tertiary">#FFD9BDE3</color>
+    <color name="md_on_tertiary">#FF3C2947</color>
+    <color name="md_tertiary_container">#FF543F5E</color>
+    <color name="md_on_tertiary_container">#FFF5D9FF</color>
+
+    <color name="md_surface">#FF111318</color>
+    <color name="md_surface_container_lowest">#FF0C0E13</color>
+    <color name="md_surface_container_low">#FF191C20</color>
+    <color name="md_surface_container">#FF1D2024</color>
+    <color name="md_surface_container_high">#FF282A2F</color>
+    <color name="md_surface_container_highest">#FF33353A</color>
+
+    <color name="md_on_surface">#FFE2E2E9</color>
+    <color name="md_on_surface_variant">#FFC4C6D0</color>
+    <color name="md_outline">#FF8E9099</color>
+    <color name="md_outline_variant">#FF44474F</color>
+</resources>

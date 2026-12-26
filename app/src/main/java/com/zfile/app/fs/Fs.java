@@ -197,7 +197,8 @@ public final class Fs {
         if (s.equals(d)) {
             return true;
         }
-        return d.startsWith(s.endsWith("/") ? s : s + "/");
+        String sep = File.separator;
+        return d.startsWith(s.endsWith(sep) ? s : s + sep);
     }
 
     private static String normalizePath(File f) {

@@ -1,23 +1,38 @@
 package com.zfile.app;
 
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.graphics.Insets;
+import androidx.core.os.LocaleListCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.zfile.app.index.FileIndex;
+import com.zfile.app.index.Indexer;
 import com.zfile.app.shell.Privilege;
+import com.zfile.app.ui.UiStyle;
+
+import java.util.Locale;
 
 /**
- * Settings entry point: one row per category, each opening a page of its own.
+ * Settings entry point: M3 Expressive grouped category cards with tonal icons and live summaries.
  */
 public class SettingsActivity extends AppCompatActivity {
 
@@ -44,9 +59,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         View root = findViewById(R.id.root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            androidx.core.graphics.Insets b = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars()
-                            | WindowInsetsCompat.Type.displayCutout());
+            Insets b = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(b.left, b.top, b.right, b.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
@@ -56,7 +70,7 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void askReset() {
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.reset_defaults)
                 .setMessage(R.string.reset_confirm)
                 .setNegativeButton(R.string.cancel, null)
@@ -65,30 +79,37 @@ public class SettingsActivity extends AppCompatActivity {
                     if (App.get() != null) {
                         App.get().applyTheme();
                     }
-                    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
-                            androidx.core.os.LocaleListCompat.getEmptyLocaleList());
-                    android.widget.Toast.makeText(this, R.string.reset_done,
-                            android.widget.Toast.LENGTH_SHORT).show();
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList());
+                    Toast.makeText(this, R.string.reset_done, Toast.LENGTH_SHORT).show();
                     recreate();
                 })
                 .show();
     }
+
     private void build() {
         container.removeAllViews();
 
-        addRow(getString(R.string.section_ui), uiSummary(),
+        final int total = 7;
+        addCard(0, total, R.drawable.ic_palette,
+                getString(R.string.section_ui), uiSummary(),
                 () -> open(SettingsSectionActivity.SECTION_UI));
-        addRow(getString(R.string.section_files), filesSummary(),
+        addCard(1, total, R.drawable.ic_folder,
+                getString(R.string.section_files), filesSummary(),
                 () -> open(SettingsSectionActivity.SECTION_FILES));
-        addRow(getString(R.string.section_permissions), privilegeSummary(),
+        addCard(2, total, R.drawable.ic_check_shield,
+                getString(R.string.section_permissions), privilegeSummary(),
                 () -> open(SettingsSectionActivity.SECTION_PERMISSIONS));
-        addRow(getString(R.string.section_general), generalSummary(),
+        addCard(3, total, R.drawable.ic_tune,
+                getString(R.string.section_general), generalSummary(),
                 () -> open(SettingsSectionActivity.SECTION_GENERAL));
-        addRow(getString(R.string.section_index), indexSummary(),
+        addCard(4, total, R.drawable.ic_search,
+                getString(R.string.section_index), indexSummary(),
                 () -> open(SettingsSectionActivity.SECTION_INDEX));
-        addRow(getString(R.string.section_archive), archiveSummary(),
+        addCard(5, total, R.drawable.ic_bucket_archive,
+                getString(R.string.section_archive), archiveSummary(),
                 () -> open(SettingsSectionActivity.SECTION_ARCHIVE));
-        addRow(getString(R.string.about), "",
+        addCard(6, total, R.drawable.ic_info,
+                getString(R.string.about), "",
                 () -> startActivity(new Intent(this, AboutActivity.class)));
     }
 
@@ -164,54 +185,77 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private String archiveSummary() {
-        String fmt = Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip")
-                .toUpperCase(java.util.Locale.ROOT);
+        String fmt = Prefs.getString(Prefs.KEY_DEFAULT_FORMAT, "zip").toUpperCase(Locale.ROOT);
         int mb = Prefs.getInt(Prefs.KEY_ZIP_CONFIRM_MB, 100);
         return fmt + " · " + (mb <= 0 ? getString(R.string.no_confirm) : mb + " MB");
     }
+
     private String indexSummary() {
-        long n = com.zfile.app.index.Indexer.rows();
-        if (com.zfile.app.index.Indexer.isRunning()) {
+        long n = Indexer.rows();
+        if (Indexer.isRunning()) {
             return getString(R.string.index_running);
         }
         return n == 0 ? getString(R.string.index_not_built)
                 : getString(R.string.index_size,
                 getString(R.string.items_count, (int) Math.min(n, Integer.MAX_VALUE)),
-                android.text.format.Formatter.formatShortFileSize(this,
-                        com.zfile.app.index.FileIndex.cachedBytes()));
+                Formatter.formatShortFileSize(this, FileIndex.cachedBytes()));
     }
 
-    private void addRow(String title, String summary, Runnable action) {
+    private void addCard(int index, int total, int iconRes, String title, String summary,
+                         Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(18), dp(20), dp(18));
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
+        row.setPadding(UiStyle.dp(this, 16), UiStyle.dp(this, 15),
+                UiStyle.dp(this, 14), UiStyle.dp(this, 15));
+        row.setBackground(UiStyle.segmentedCardBg(this, index, total, 22, 4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = index < total - 1 ? UiStyle.dp(this, 2) : 0;
+        row.setLayoutParams(lp);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(UiStyle.onSecondaryContainer(this));
+        int pad = UiStyle.dp(this, 9);
+        icon.setPadding(pad, pad, pad, pad);
+        icon.setBackground(UiStyle.roundRect(UiStyle.secondaryContainer(this),
+                UiStyle.dp(this, 14)));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                UiStyle.dp(this, 40), UiStyle.dp(this, 40));
+        ilp.setMarginEnd(UiStyle.dp(this, 14));
+        row.addView(icon, ilp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView t = new TextView(this);
         t.setText(title);
-        t.setTextSize(16);
-        t.setTextColor(MaterialColors.getColor(this,
-                com.google.android.material.R.attr.colorOnSurface, 0xFF222222));
-        t.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(t);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTextColor(UiStyle.onSurface(this));
+        texts.addView(t);
 
-        if (!summary.isEmpty()) {
+        if (summary != null && !summary.isEmpty()) {
             TextView s = new TextView(this);
             s.setText(summary);
-            s.setTextSize(13);
-            s.setTextColor(MaterialColors.getColor(this,
-                    com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF888888));
-            row.addView(s);
+            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            s.setMaxLines(1);
+            s.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            s.setTextColor(UiStyle.onSurfaceVariant(this));
+            texts.addView(s);
         }
+        row.addView(texts);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setImageResource(R.drawable.ic_chevron_right);
+        row.addView(chevron, new LinearLayout.LayoutParams(
+                UiStyle.dp(this, 22), UiStyle.dp(this, 22)));
 
         row.setOnClickListener(v -> action.run());
         container.addView(row);
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
     @Override

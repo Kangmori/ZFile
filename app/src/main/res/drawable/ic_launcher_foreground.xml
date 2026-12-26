@@ -6,29 +6,48 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- soft shadow copy of the Z, for a hint of depth -->
-    <path
-        android:pathData="M36,38 L74,38 L36,78 L74,78"
-        android:strokeColor="#33000000"
-        android:strokeWidth="11"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-
-    <!-- the Z -->
-    <path
-        android:pathData="M34,34 L74,34 L34,74 L74,74"
-        android:strokeWidth="11"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round">
-        <aapt:attr name="android:strokeColor">
+    <!-- Precision diagonal prism beam -->
+    <path android:pathData="M58.8,45.2 L71.2,45.2 L49.2,62.8 L36.8,62.8 Z">
+        <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="34"
-                android:startY="30"
-                android:endX="74"
-                android:endY="78"
+                android:startX="36.8"
+                android:startY="62.8"
+                android:endX="71.2"
+                android:endY="45.2"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF2DD4BF" />
+                <item android:offset="0.52" android:color="#FF38BDF8" />
+                <item android:offset="1.0" android:color="#FF818CF8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top machined rounded plate -->
+    <path android:pathData="M38,31.5 H70 A4.5,4.5 0 0,1 74.5,36 V37.2 A4.5,4.5 0 0,1 70,41.7 H38 A4.5,4.5 0 0,1 33.5,37.2 V36 A4.5,4.5 0 0,1 38,31.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="33.5"
+                android:startY="31.5"
+                android:endX="74.5"
+                android:endY="41.7"
                 android:type="linear">
                 <item android:offset="0.0" android:color="#FFFFFFFF" />
-                <item android:offset="1.0" android:color="#FFDCE6FF" />
+                <item android:offset="1.0" android:color="#FFE2E8F0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom machined rounded plate -->
+    <path android:pathData="M38,66.3 H70 A4.5,4.5 0 0,1 74.5,70.8 V72 A4.5,4.5 0 0,1 70,76.5 H38 A4.5,4.5 0 0,1 33.5,72 V70.8 A4.5,4.5 0 0,1 38,66.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="33.5"
+                android:startY="66.3"
+                android:endX="74.5"
+                android:endY="76.5"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE2E8F0" />
+                <item android:offset="1.0" android:color="#FFCBD5E1" />
             </gradient>
         </aapt:attr>
     </path>

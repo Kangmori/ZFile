@@ -193,7 +193,7 @@ public final class ArchiveEngine {
         return list(archive, null);
     }
 
-    private static boolean isPasswordError(Throwable t) {
+    public static boolean isPasswordError(Throwable t) {
         String msg = t == null ? null : t.getMessage();
         if (msg == null) {
             return false;
@@ -725,6 +725,87 @@ public final class ArchiveEngine {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /**
+     * Verifies archive integrity. Uses {@code 7z t} when available, with a Java drain fallback
+     * for {@code zip} and {@code 7z}.
+     */
+    public static void test(File archive, String password, Progress cb) throws Exception {
+        if (Native7z.available()) {
+            Native7z.test(archive, password, cb);
+            return;
+        }
+        Kind kind = detect(archive.getName());
+        byte[] buf = new byte[64 * 1024];
+        if (kind == Kind.ZIP) {
+            if (password != null && !password.isEmpty()) {
+                try (net.lingala.zip4j.ZipFile zf = new net.lingala.zip4j.ZipFile(archive)) {
+                    zf.setPassword(password.toCharArray());
+                    List<net.lingala.zip4j.model.FileHeader> headers = zf.getFileHeaders();
+                    int total = Math.max(1, headers.size());
+                    int idx = 0;
+                    for (net.lingala.zip4j.model.FileHeader h : headers) {
+                        idx++;
+                        if (!h.isDirectory()) {
+                            try (InputStream in = zf.getInputStream(h)) {
+                                while (in.read(buf) > 0) {
+                                    // drain to verify CRC/HMAC
+                                }
+                            }
+                        }
+                        if (cb != null) {
+                            cb.onProgress((int) Math.min(99, idx * 100L / total), h.getFileName());
+                        }
+                    }
+                }
+            } else {
+                try (ZipFile zf = openZip(archive)) {
+                    Enumeration<ZipArchiveEntry> en = zf.getEntries();
+                    int idx = 0;
+                    while (en.hasMoreElements()) {
+                        ZipArchiveEntry e = en.nextElement();
+                        idx++;
+                        if (!e.isDirectory()) {
+                            try (InputStream in = zf.getInputStream(e)) {
+                                while (in.read(buf) > 0) {
+                                    // drain to verify CRC
+                                }
+                            }
+                        }
+                        if (cb != null) {
+                            cb.onProgress(Math.min(99, idx), e.getName());
+                        }
+                    }
+                }
+            }
+            if (cb != null) {
+                cb.onProgress(100, "");
+            }
+            return;
+        }
+        if (kind == Kind.SEVENZ) {
+            try (SevenZFile sz = open7z(archive, password)) {
+                SevenZArchiveEntry e;
+                int idx = 0;
+                while ((e = sz.getNextEntry()) != null) {
+                    idx++;
+                    if (!e.isDirectory()) {
+                        while (sz.read(buf) > 0) {
+                            // drain to verify CRC
+                        }
+                    }
+                    if (cb != null) {
+                        cb.onProgress(Math.min(99, idx), e.getName());
+                    }
+                }
+            }
+            if (cb != null) {
+                cb.onProgress(100, "");
+            }
+            return;
+        }
+        throw new IOException("integrity test needs the native engine");
     }
 
     // ------------------------------------------------------------ compression
