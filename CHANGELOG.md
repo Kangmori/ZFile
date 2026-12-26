@@ -2,6 +2,33 @@
 
 All notable changes to ZFile. Versions before 0.9.2 were local experiments and are not listed.
 
+## 0.21
+
+- App icon: redesigned as an Obsidian Prism geometric `Z` Adaptive Icon (dark graphite
+  base with subtle cyan ambient glow, precision prism beam, monochrome themed icon, and
+  regenerated legacy mipmap PNGs).
+- Architecture & tests: extracted `BrowserState`, `ClipboardStore`, and `ArchiveTree`
+  from the activity layer and added 17 offline JVM unit tests covering navigation state,
+  clipboard counting, archive tree building, extension/rename helpers, FTS tokenization,
+  and filesystem path safety.
+- Archive workflow: added hierarchical directory browsing with pill breadcrumbs in
+  `ArchiveActivity`, integrated `7z t` integrity verification (with password caching and
+  `-p***` log masking), expanded `ACTION_VIEW` MIME types, and added `ACTION_SEND`
+  share reception.
+- Material Design 3 UI: refreshed all screens with M3 Expressive components (dynamic
+  color, rounded tonal icon containers, pill title & breadcrumbs, bottom sheets,
+  segmented settings cards with `MaterialSwitch`, pill search bar, and hero About card).
+  Fixed dynamic color toggle to take effect immediately on `recreate()` and hid it below
+  Android 12.
+- UX & ergonomics: cleaned up the Locations sheet (per-row bookmark removal, removed
+  duplicate labels and empty placeholder), smart Home toggle and toolbar icon visibility,
+  preserved extensions when creating or renaming files, allowed compressing single
+  folders, kept New folder/file in the FAB menu alongside clipboard actions, clickable
+  clipboard status bar, format-aware compression options, copyable Properties dialog,
+  search clear/IME/long-press sheet cleanup, find-bar Back handling and Save & exit in
+  the text editor, and removed the global Reset menu from settings sub-pages. Fixed a
+  null-unboxing crash on the Home navigation icon.
+
 ## 0.20.9
 
 - Index & FTS4: switched the FTS4 table to support proper deletion on rescan/remove/clear
